@@ -514,7 +514,6 @@ namespace KGySoft.Resources
     /// the <a href="https://github.com/koszeggy/KGySoft.Drawing.Tools" target="_blank">KGySoft.Drawing.Tools</a> GitHub repository.</item>
     /// </list></note>
     /// </example>
-    [Serializable]
     public class DynamicResourceManager : HybridResourceManager
     {
         #region Nested Types
@@ -1824,9 +1823,6 @@ namespace KGySoft.Resources
                 || ((append & AutoAppendOptions.AppendLastSpecificCulture) != AutoAppendOptions.None && !ReferenceEquals(currentCulture, CultureInfo.InvariantCulture) && !currentCulture.IsNeutralCulture && (currentCulture.Parent.IsNeutralCulture || ReferenceEquals(currentCulture.Parent, CultureInfo.InvariantCulture)))
                 ;
         }
-
-        [OnDeserialized]
-        private void OnDeserialized(StreamingContext ctx) => HookEvents();
 
         #endregion
 

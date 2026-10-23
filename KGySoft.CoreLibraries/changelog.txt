@@ -76,6 +76,7 @@
 
 ! KGySoft.Resources namespace:
 ==============================
+! The types of this namespace are no longer serializable by IFormatter serializers.
 ! ResXResourceSet/ResXResourceManager/HybridResourceManager/DynamiResourceManager classes:
   ! GetString methods: When called for natively not supported non-string resources in safe mode, the result may be
     different in JITed and in AOT mode if the raw XML value has not been generated yet (for a newly added resource,

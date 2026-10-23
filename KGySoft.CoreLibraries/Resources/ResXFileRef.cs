@@ -21,6 +21,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.IO;
 using System.Text;
+
 using KGySoft.CoreLibraries;
 using KGySoft.Reflection;
 
@@ -69,7 +70,6 @@ namespace KGySoft.Resources
     /// <seealso cref="ResXResourceManager"/>
     /// <seealso cref="HybridResourceManager"/>
     [TypeConverter(typeof(Converter))]
-    [Serializable]
     public sealed class ResXFileRef
     {
         #region Nested classes
@@ -199,7 +199,6 @@ namespace KGySoft.Resources
         private readonly string typeName;
         private readonly string? encoding;
 
-        [NonSerialized]
         private Encoding? textFileEncoding;
 
         #endregion

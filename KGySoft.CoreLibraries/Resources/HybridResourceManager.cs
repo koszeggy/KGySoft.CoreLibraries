@@ -235,7 +235,6 @@ namespace KGySoft.Resources
     /// <seealso cref="ResXResourceSet"/>
     /// <seealso cref="ResXResourceManager"/>
     /// <seealso cref="DynamicResourceManager"/>
-    [Serializable]
     public class HybridResourceManager : ResourceManager, IExpandoResourceManager
     {
         #region Nested Types
@@ -336,13 +335,13 @@ namespace KGySoft.Resources
         private ResourceManagerSources source = ResourceManagerSources.CompiledAndResX;
         private bool throwException = true;
 
-        [NonSerialized]private StringKeyedDictionary<ResourceSet>? resourceSets;
+        private StringKeyedDictionary<ResourceSet>? resourceSets;
 
         /// <summary>
         /// The lastly used resource set. Unlike in base, this is not necessarily the resource set in which a result
         /// has been found but the resource set was requested last time. In cases there are different this method performs usually better.
         /// </summary>
-        [NonSerialized]private KeyValuePair<string, ResourceSet?> lastUsedResourceSet;
+        private KeyValuePair<string, ResourceSet?> lastUsedResourceSet;
 
         #endregion
 

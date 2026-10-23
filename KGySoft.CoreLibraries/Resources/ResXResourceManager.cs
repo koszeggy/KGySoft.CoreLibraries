@@ -290,7 +290,6 @@ namespace KGySoft.Resources
     /// <seealso cref="ResXResourceSet"/>
     /// <seealso cref="HybridResourceManager"/>
     /// <seealso cref="DynamicResourceManager"/>
-    [Serializable]
     public class ResXResourceManager : ResourceManager, IExpandoResourceManager
     {
         #region Nested Types
@@ -405,14 +404,14 @@ namespace KGySoft.Resources
         private readonly CultureInfo neutralResourcesCulture;
 
         private string resxResourcesDir = "Resources";
-        [NonSerialized]private string? resxDirFullPath;
-        [NonSerialized]private Lock? syncRoot;
+        private string? resxDirFullPath;
+        private Lock? syncRoot;
 
         /// <summary>
         /// The lastly used resource set. Unlike in base, this is not necessarily the resource set in which a result
         /// has been found, but the resource set was requested last time. This way it usually performs better (no unneeded traversal again and again).
         /// </summary>
-        [NonSerialized]private KeyValuePair<string, ResXResourceSet> lastUsedResourceSet;
+        private KeyValuePair<string, ResXResourceSet> lastUsedResourceSet;
 
 #if !NET35
         /// <summary>
@@ -1671,29 +1670,6 @@ namespace KGySoft.Resources
                 resxDirFullPath = Path.Combine(Files.GetExecutingPath(), resxResourcesDir);
 
             return resxDirFullPath;
-        }
-
-        [OnSerializing]
-        private void OnSerializing(StreamingContext ctx)
-        {
-            // Removing unmodified sets and proxies before serializing
-            var resources = ResourceSets; // var is Hashtable in .NET 3.5, and is Dictionary above
-            if (resources.Count == 0)
-                return;
-
-            lock (SyncRoot)
-            {
-                var keys = from res in resources // res.Key is object in .NET 3.5, and is string above
-#if NET35
-                    .Cast<DictionaryEntry>()
-#endif
-
-                    where res.Value is not ResXResourceSet resx || !resx.IsModified
-                    select res.Key;
-
-                foreach (var key in keys.ToList()) // key is object in .NET 3.5, and is string above
-                    resources.Remove(key);
-            }
         }
 
         #endregion

@@ -384,7 +384,6 @@ namespace KGySoft.Resources
     /// <seealso cref="ResXResourceManager"/>
     /// <seealso cref="HybridResourceManager"/>
     /// <seealso cref="DynamicResourceManager"/>
-    [Serializable]
     public sealed class ResXResourceSet : ResourceSet, IExpandoResourceSet, IResXResourceContainer, IExpandoResourceSetInternal, IEnumerable
     {
         #region Fields
@@ -392,9 +391,9 @@ namespace KGySoft.Resources
         private readonly string? origFileName;
 
         private StringKeyedDictionary<ResXDataNode>? resources;
-        [NonSerialized]private StringKeyedDictionary<ResXDataNode>? resourcesIgnoreCase;
+        private StringKeyedDictionary<ResXDataNode>? resourcesIgnoreCase;
         private StringKeyedDictionary<ResXDataNode>? metadata;
-        [NonSerialized]private StringKeyedDictionary<ResXDataNode>? metadataIgnoreCase;
+        private StringKeyedDictionary<ResXDataNode>? metadataIgnoreCase;
         private StringKeyedDictionary<string>? aliases;
 
         private bool safeMode;

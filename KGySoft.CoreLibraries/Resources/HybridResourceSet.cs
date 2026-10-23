@@ -29,7 +29,6 @@ namespace KGySoft.Resources
     /// <summary>
     /// Represents a resource set of hybrid sources (both .resx and compiled source).
     /// </summary>
-    [Serializable]
     internal sealed class HybridResourceSet : ResourceSet, IExpandoResourceSet, IExpandoResourceSetInternal, IEnumerable
     {
         #region Nested classes
@@ -206,8 +205,8 @@ namespace KGySoft.Resources
 
         private ResXResourceSet? resxResourceSet;
         private ResourceSet? compiledResourceSet;
-        [NonSerialized]private HashSet<string>? compiledKeys;
-        [NonSerialized]private HashSet<string>? compiledKeysCaseInsensitive;
+        private HashSet<string>? compiledKeys;
+        private HashSet<string>? compiledKeysCaseInsensitive;
 
         #endregion
 

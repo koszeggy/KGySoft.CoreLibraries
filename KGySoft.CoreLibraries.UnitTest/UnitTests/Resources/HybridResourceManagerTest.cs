@@ -15,8 +15,6 @@
 
 #region Usings
 
-#region Used Namespaces
-
 using System;
 using System.Globalization;
 using System.IO;
@@ -29,16 +27,6 @@ using KGySoft.Reflection;
 using KGySoft.Resources;
 
 using NUnit.Framework;
-
-#endregion
-
-#region Used Aliases
-
-#if NETFRAMEWORK
-using ResXResourceSet = KGySoft.Resources.ResXResourceSet;
-#endif 
-
-#endregion
 
 #endregion
 
@@ -726,36 +714,6 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
             // removing added new files
             Clean(manager, enGB);
         }
-
-#if NETFRAMEWORK
-        [Test]
-        public void SerializationTest()
-        {
-            var refManager = new ResourceManager("KGySoft.CoreLibraries.Resources.TestResourceResX", GetType().Assembly);
-            var manager = new HybridResourceManager(CompiledBaseName, GetType().Assembly, resXBaseName);
-            var resName = "TestString";
-
-            // serializing and de-serializing removes the unchanged resources
-            string testResRef = refManager.GetString(resName);
-            string testRes = manager.GetString(resName);
-            Assert.IsNotNull(testResRef);
-            Assert.IsNotNull(testRes);
-#if !NET35 // After deserializing a standard ResourceManager on runtime 2.0 an ObjectDisposedException occurs for GetString
-            refManager = refManager.DeepClone(false);
-            Assert.AreEqual(testResRef, refManager.GetString(resName)); 
-#endif
-            manager = manager.DeepClone(false);
-            Assert.AreEqual(testRes, manager.GetString(resName));
-
-            // introducing a change: serialization preserves the change
-            Assert.IsFalse(manager.IsModified);
-            manager.SetObject(resName, "new string");
-            Assert.IsTrue(manager.IsModified);
-            manager = manager.DeepClone(false);
-            Assert.IsTrue(manager.IsModified);
-            Assert.AreNotEqual(testRes, manager.GetString(resName));
-        } 
-#endif
 
         [Test]
         public void DisposeTest()

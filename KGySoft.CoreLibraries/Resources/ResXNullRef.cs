@@ -15,29 +15,16 @@
 
 #region Usings
 
-using System;
-using System.Runtime.Serialization;
-using System.Security;
 using System.Threading;
-
-#endregion
-
-#region Suppressions
-
-#if NET8_0_OR_GREATER
-#pragma warning disable SYSLIB0050 // IObjectReference is obsolete - NOT removing serilizability because older frameworks are still supported and the replacement BinarySerializationFormatter still supports the original infrastructure
-#endif
 
 #endregion
 
 namespace KGySoft.Resources
 {
-    [Serializable]
-    internal sealed class ResXNullRef : IObjectReference
+    internal sealed class ResXNullRef
     {
         #region Fields
 
-        [NonSerialized]
         private static ResXNullRef? value;
 
         #endregion
@@ -56,13 +43,6 @@ namespace KGySoft.Resources
                 return value;
             }
         }
-
-        #endregion
-
-        #region IObjectReference Members
-
-        [SecurityCritical]
-        object IObjectReference.GetRealObject(StreamingContext context) => Value;
 
         #endregion
     }

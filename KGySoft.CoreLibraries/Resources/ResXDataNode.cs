@@ -32,7 +32,6 @@ using System.Runtime.InteropServices;
 #endif
 using System.Runtime.Serialization;
 using System.Runtime.Serialization.Formatters.Binary;
-using System.Security;
 using System.Text;
 using System.Xml;
 
@@ -311,8 +310,7 @@ namespace KGySoft.Resources
     /// <seealso cref="ResXResourceManager"/>
     /// <seealso cref="HybridResourceManager"/>
     /// <seealso cref="DynamicResourceManager"/>
-    [Serializable]
-    public sealed class ResXDataNode : ISerializable, ICloneable
+    public sealed class ResXDataNode : ICloneable
     {
         #region Nested Types
         
@@ -778,22 +776,6 @@ namespace KGySoft.Resources
         #endregion
 
         #region Private Constructors
-
-        private ResXDataNode(SerializationInfo info, StreamingContext context)
-        {
-            nodeInfo = new DataNodeInfo
-            {
-                Name = info.GetString(ResXCommon.NameStr)!,
-                Comment = info.GetString(ResXCommon.CommentStr),
-                TypeName = info.GetString(ResXCommon.TypeStr),
-                MimeType = info.GetString(ResXCommon.MimeTypeStr),
-                ValueData = info.GetString(ResXCommon.ValueStr),
-                AssemblyAliasValue = info.GetString(ResXCommon.AliasStr),
-                CompatibleFormat = info.GetBoolean(nameof(DataNodeInfo.CompatibleFormat))
-            };
-
-            InitFileRef(info.GetString(nameof(fileRefBasePath)));
-        }
 
         [RequiresDynamicCode("GetDataNodeInfo, when binary serialization is required")]
         [RequiresUnreferencedCode("GetDataNodeInfo, when both nodeInfo and fileRef are null in other")]
@@ -1896,31 +1878,6 @@ namespace KGySoft.Resources
                 else
                     cloneData = new ResXDataNode(Name, cachedValue).GetDataNodeInfo(null, null, false); 
             }
-        }
-
-        #endregion
-
-        #region Explicitly Implemented Interface Methods
-
-        [SecurityCritical]
-        [RequiresDynamicCode("GetDataNodeInfo")]
-        [RequiresUnreferencedCode("GetDataNodeInfo")]
-        [UnconditionalSuppressMessage("TrimAnalysis", "IL2046:RequiresUnreferencedCodeMismatch", Justification = "Regardless of the interface, it needs [RequiresUnreferencedCode].")]
-        [UnconditionalSuppressMessage("TrimAnalysis", "IL3051:RequiresDynamicCodeMismatch", Justification = "Regardless of the interface, it needs [RequiresDynamicCode].")]
-        void ISerializable.GetObjectData(SerializationInfo info, StreamingContext context)
-        {
-            if (info == null!)
-                Throw.ArgumentNullException(Argument.info);
-            DataNodeInfo dataNodeInfo = GetDataNodeInfo(null, null);
-            info.AddValue(ResXCommon.NameStr, dataNodeInfo.Name);
-            info.AddValue(ResXCommon.CommentStr, dataNodeInfo.Comment);
-            info.AddValue(ResXCommon.TypeStr, dataNodeInfo.TypeName);
-            info.AddValue(ResXCommon.MimeTypeStr, dataNodeInfo.MimeType);
-            info.AddValue(ResXCommon.ValueStr, dataNodeInfo.ValueData);
-            info.AddValue(ResXCommon.AliasStr, dataNodeInfo.AssemblyAliasValue);
-            info.AddValue(nameof(fileRefBasePath), fileRefBasePath);
-            info.AddValue(nameof(dataNodeInfo.CompatibleFormat), dataNodeInfo.CompatibleFormat);
-            // no fileRef is needed, it is retrieved from nodeInfo
         }
 
         #endregion

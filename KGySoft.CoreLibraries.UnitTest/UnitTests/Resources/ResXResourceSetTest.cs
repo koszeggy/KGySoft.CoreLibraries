@@ -23,15 +23,15 @@ using System.Drawing;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Runtime.CompilerServices;
 using System.Runtime.Serialization;
 using System.Text;
-
-using KGySoft.Reflection;
 #if NETFRAMEWORK
 using System.Windows.Forms; 
 #endif
 
+#if !NETFRAMEWORK && WINDOWS
+using KGySoft.Reflection;
+#endif
 using KGySoft.Resources;
 
 using NUnit.Framework;
@@ -82,7 +82,7 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
         private static void RemoveUnsupportedItems(ResXResourceSet rs)
         {
             string[] unsupported =
-#if NETCOREAPP2_0 || !WINDOWS // .NET Core 2.0 Drawing and WinForms types are not supported
+#if !WINDOWS
         		{ "System.Drawing", "System.Windows.Forms" }; 
 #else // .NET Core 3.0 and above: Drawing and WinForms types are supported, only binary serialized types are removed
                 Reflector.EmptyArray<string>();
