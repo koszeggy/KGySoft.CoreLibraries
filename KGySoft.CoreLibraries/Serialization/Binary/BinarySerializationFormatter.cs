@@ -1272,7 +1272,7 @@ namespace KGySoft.Serialization.Binary
                         (bw, o) =>
                         {
                             bw.Write((bool)Accessors.GetPropertyValue(o, nameof(ThreadSafeHashSet<>.PreserveMergedItems))!);
-                            Write7BitLong(bw, (ulong)((TimeSpan)Accessors.GetPropertyValue(o, nameof(ThreadSafeHashSet<>.MergeInterval))!).Ticks);
+                            bw.Write7BitLong((ulong)((TimeSpan)Accessors.GetPropertyValue(o, nameof(ThreadSafeHashSet<>.MergeInterval))!).Ticks);
                         },
                     RestoreSpecificPropertiesCallback =
                         [DynamicDependency(nameof(ThreadSafeHashSet<>.PreserveMergedItems), typeof(ThreadSafeHashSet<>))]
@@ -1280,7 +1280,7 @@ namespace KGySoft.Serialization.Binary
                         (br, o) =>
                         {
                             Accessors.SetPropertyValue(o, nameof(ThreadSafeHashSet<>.PreserveMergedItems), br.ReadBoolean());
-                            Accessors.SetPropertyValue(o, nameof(ThreadSafeHashSet<>.MergeInterval), TimeSpan.FromTicks(Read7BitLong(br)));
+                            Accessors.SetPropertyValue(o, nameof(ThreadSafeHashSet<>.MergeInterval), TimeSpan.FromTicks(br.Read7BitLong()));
                         }
                 }
             },
@@ -1462,7 +1462,7 @@ namespace KGySoft.Serialization.Binary
                         (bw, o) =>
                         {
                             bw.Write((bool)Accessors.GetPropertyValue(o, nameof(ThreadSafeDictionary<,>.PreserveMergedKeys))!);
-                            Write7BitLong(bw, (ulong)((TimeSpan)Accessors.GetPropertyValue(o, nameof(ThreadSafeDictionary<,>.MergeInterval))!).Ticks);
+                            bw.Write7BitLong((ulong)((TimeSpan)Accessors.GetPropertyValue(o, nameof(ThreadSafeDictionary<,>.MergeInterval))!).Ticks);
                         },
                     RestoreSpecificPropertiesCallback =
                         [DynamicDependency(nameof(ThreadSafeDictionary<,>.PreserveMergedKeys), typeof(ThreadSafeDictionary<,>))]
@@ -1470,7 +1470,7 @@ namespace KGySoft.Serialization.Binary
                         (br, o) =>
                         {
                             Accessors.SetPropertyValue(o, nameof(ThreadSafeDictionary<,>.PreserveMergedKeys), br.ReadBoolean());
-                            Accessors.SetPropertyValue(o, nameof(ThreadSafeDictionary<,>.MergeInterval), TimeSpan.FromTicks(Read7BitLong(br)));
+                            Accessors.SetPropertyValue(o, nameof(ThreadSafeDictionary<,>.MergeInterval), TimeSpan.FromTicks(br.Read7BitLong()));
                         }
                 }
             },
@@ -1581,14 +1581,14 @@ namespace KGySoft.Serialization.Binary
                         [DynamicDependency(nameof(ArraySegment<>.Count), typeof(ArraySegment<>))]
                         (bw, o) =>
                         {
-                            Write7BitInt(bw, (int)Accessors.GetPropertyValue(o, nameof(ArraySegment<>.Offset))!);
-                            Write7BitInt(bw, (int)Accessors.GetPropertyValue(o, nameof(ArraySegment<>.Count))!);
+                            bw.Write7BitInt((int)Accessors.GetPropertyValue(o, nameof(ArraySegment<>.Offset))!);
+                            bw.Write7BitInt((int)Accessors.GetPropertyValue(o, nameof(ArraySegment<>.Count))!);
                         },
                     CreateArrayBackedCollectionInstanceFromArray = (br, t, a) =>
                     {
                         Type[] args = [a.GetType(), Reflector.IntType, Reflector.IntType];
                         ConstructorInfo ctor = t.GetConstructor(args)!;
-                        return CreateInstanceAccessor.GetAccessor(ctor).CreateInstance(a, Read7BitInt(br), Read7BitInt(br));
+                        return CreateInstanceAccessor.GetAccessor(ctor).CreateInstance(a, br.Read7BitInt(), br.Read7BitInt());
                     }
                 }
             },
@@ -1604,11 +1604,11 @@ namespace KGySoft.Serialization.Binary
                         [DynamicDependency(nameof(ArraySection<>.Length), typeof(ArraySection<>))]
                         (bw, o) =>
                         {
-                            Write7BitInt(bw, (int)Accessors.GetPropertyValue(o, nameof(ArraySection<>.Offset))!);
-                            Write7BitInt(bw, (int)Accessors.GetPropertyValue(o, nameof(ArraySection<>.Length))!);
+                            bw.Write7BitInt((int)Accessors.GetPropertyValue(o, nameof(ArraySection<>.Offset))!);
+                            bw.Write7BitInt((int)Accessors.GetPropertyValue(o, nameof(ArraySection<>.Length))!);
                         },
                     CreateArrayBackedCollectionInstanceFromArray = (br, t, a)
-                        => t.CreateInstance([a.GetType(), Reflector.IntType, Reflector.IntType], a, Read7BitInt(br), Read7BitInt(br)),
+                        => t.CreateInstance([a.GetType(), Reflector.IntType, Reflector.IntType], a, br.Read7BitInt(), br.Read7BitInt()),
                 }
             },
             {
@@ -1623,15 +1623,15 @@ namespace KGySoft.Serialization.Binary
                         [DynamicDependency(nameof(Array2D<>.Width), typeof(Array2D<>))]
                         (bw, o) =>
                         {
-                            Write7BitInt(bw, (int)Accessors.GetPropertyValue(Accessors.GetPropertyValue(o, nameof(Array2D<>.Buffer))!, nameof(ArraySection<>.Offset))!);
-                            Write7BitInt(bw, (int)Accessors.GetPropertyValue(o, nameof(Array2D<>.Height))!);
-                            Write7BitInt(bw, (int)Accessors.GetPropertyValue(o, nameof(Array2D<>.Width))!);
+                            bw.Write7BitInt((int)Accessors.GetPropertyValue(Accessors.GetPropertyValue(o, nameof(Array2D<>.Buffer))!, nameof(ArraySection<>.Offset))!);
+                            bw.Write7BitInt((int)Accessors.GetPropertyValue(o, nameof(Array2D<>.Height))!);
+                            bw.Write7BitInt((int)Accessors.GetPropertyValue(o, nameof(Array2D<>.Width))!);
                         },
                     CreateArrayBackedCollectionInstanceFromArray = (br, t, a) =>
                     {
                         Type bufferType = typeof(ArraySection<>).GetGenericType(t.GetGenericArguments()[0]);
-                        var buffer = bufferType.CreateInstance(a, Read7BitInt(br));
-                        return t.CreateInstance([bufferType, Reflector.IntType, Reflector.IntType], buffer, Read7BitInt(br), Read7BitInt(br));
+                        var buffer = bufferType.CreateInstance(a, br.Read7BitInt());
+                        return t.CreateInstance([bufferType, Reflector.IntType, Reflector.IntType], buffer, br.Read7BitInt(), br.Read7BitInt());
                     }
                 }
             },
@@ -1648,16 +1648,16 @@ namespace KGySoft.Serialization.Binary
                         [DynamicDependency(nameof(Array3D<>.Width), typeof(Array3D<>))]
                         (bw, o) =>
                         {
-                            Write7BitInt(bw, (int)Accessors.GetPropertyValue(Accessors.GetPropertyValue(o, nameof(Array3D<>.Buffer))!, nameof(ArraySection<>.Offset))!);
-                            Write7BitInt(bw, (int)Accessors.GetPropertyValue(o, nameof(Array3D<>.Depth))!);
-                            Write7BitInt(bw, (int)Accessors.GetPropertyValue(o, nameof(Array3D<>.Height))!);
-                            Write7BitInt(bw, (int)Accessors.GetPropertyValue(o, nameof(Array3D<>.Width))!);
+                            bw.Write7BitInt((int)Accessors.GetPropertyValue(Accessors.GetPropertyValue(o, nameof(Array3D<>.Buffer))!, nameof(ArraySection<>.Offset))!);
+                            bw.Write7BitInt((int)Accessors.GetPropertyValue(o, nameof(Array3D<>.Depth))!);
+                            bw.Write7BitInt((int)Accessors.GetPropertyValue(o, nameof(Array3D<>.Height))!);
+                            bw.Write7BitInt((int)Accessors.GetPropertyValue(o, nameof(Array3D<>.Width))!);
                         },
                     CreateArrayBackedCollectionInstanceFromArray = (br, t, a) =>
                     {
                         Type bufferType = typeof(ArraySection<>).GetGenericType(t.GetGenericArguments()[0]);
-                        var buffer = bufferType.CreateInstance(a, Read7BitInt(br));
-                        return t.CreateInstance([bufferType, Reflector.IntType, Reflector.IntType, Reflector.IntType], buffer, Read7BitInt(br), Read7BitInt(br), Read7BitInt(br));
+                        var buffer = bufferType.CreateInstance(a, br.Read7BitInt());
+                        return t.CreateInstance([bufferType, Reflector.IntType, Reflector.IntType, Reflector.IntType], buffer, br.Read7BitInt(), br.Read7BitInt(), br.Read7BitInt());
                     }
                 }
             },
@@ -1981,13 +1981,13 @@ namespace KGySoft.Serialization.Binary
                     WriteSpecificPropertiesCallback = (bw, o) =>
                     {
                         var buffer = Accessors.GetPropertyValue(o, nameof(CastArray<,>.Buffer))!;
-                        Write7BitInt(bw, (int)Accessors.GetPropertyValue(buffer, nameof(ArraySection<>.Offset))!);
-                        Write7BitInt(bw, (int)Accessors.GetPropertyValue(buffer, nameof(ArraySection<>.Length))!);
+                        bw.Write7BitInt((int)Accessors.GetPropertyValue(buffer, nameof(ArraySection<>.Offset))!);
+                        bw.Write7BitInt((int)Accessors.GetPropertyValue(buffer, nameof(ArraySection<>.Length))!);
                     },
                     CreateArrayBackedCollectionInstanceFromArray = (br, t, a) =>
                     {
                         Type arrayType = a.GetType();
-                        var buffer = typeof(ArraySection<>).GetGenericType(arrayType.GetElementType()!).CreateInstance([arrayType, Reflector.IntType, Reflector.IntType], a, Read7BitInt(br), Read7BitInt(br));
+                        var buffer = typeof(ArraySection<>).GetGenericType(arrayType.GetElementType()!).CreateInstance([arrayType, Reflector.IntType, Reflector.IntType], a, br.Read7BitInt(), br.Read7BitInt());
                         return t.CreateInstance(buffer);
                     },
                 }
@@ -2004,15 +2004,15 @@ namespace KGySoft.Serialization.Binary
                         [DynamicDependency(nameof(CastArray2D<,>.Width), typeof(CastArray2D<,>))]
                         (bw, o) =>
                         {
-                            Write7BitInt(bw, (int)Accessors.GetPropertyValue(Accessors.GetPropertyValue(Accessors.GetPropertyValue(o, nameof(CastArray2D<,>.Buffer))!, nameof(CastArray<,>.Buffer))!, nameof(ArraySection<>.Offset))!);
-                            Write7BitInt(bw, (int)Accessors.GetPropertyValue(o, nameof(CastArray2D<,>.Height))!);
-                            Write7BitInt(bw, (int)Accessors.GetPropertyValue(o, nameof(CastArray2D<,>.Width))!);
+                            bw.Write7BitInt((int)Accessors.GetPropertyValue(Accessors.GetPropertyValue(Accessors.GetPropertyValue(o, nameof(CastArray2D<,>.Buffer))!, nameof(CastArray<,>.Buffer))!, nameof(ArraySection<>.Offset))!);
+                            bw.Write7BitInt((int)Accessors.GetPropertyValue(o, nameof(CastArray2D<,>.Height))!);
+                            bw.Write7BitInt((int)Accessors.GetPropertyValue(o, nameof(CastArray2D<,>.Width))!);
                         },
                     CreateArrayBackedCollectionInstanceFromArray = (br, t, a) =>
                     {
                         Type arrayType = a.GetType();
-                        var buffer = typeof(ArraySection<>).GetGenericType(arrayType.GetElementType()!).CreateInstance([arrayType, Reflector.IntType], a, Read7BitInt(br));
-                        return t.CreateInstance([buffer.GetType(), Reflector.IntType, Reflector.IntType], buffer, Read7BitInt(br), Read7BitInt(br));
+                        var buffer = typeof(ArraySection<>).GetGenericType(arrayType.GetElementType()!).CreateInstance([arrayType, Reflector.IntType], a, br.Read7BitInt());
+                        return t.CreateInstance([buffer.GetType(), Reflector.IntType, Reflector.IntType], buffer, br.Read7BitInt(), br.Read7BitInt());
                     }
                 }
             },
@@ -2029,16 +2029,16 @@ namespace KGySoft.Serialization.Binary
                         [DynamicDependency(nameof(CastArray3D<,>.Width), typeof(CastArray3D<,>))]
                         (bw, o) =>
                         {
-                            Write7BitInt(bw, (int)Accessors.GetPropertyValue(Accessors.GetPropertyValue(Accessors.GetPropertyValue(o, nameof(CastArray3D<,>.Buffer))!, nameof(CastArray<,>.Buffer))!, nameof(ArraySection<>.Offset))!);
-                            Write7BitInt(bw, (int)Accessors.GetPropertyValue(o, nameof(CastArray3D<,>.Depth))!);
-                            Write7BitInt(bw, (int)Accessors.GetPropertyValue(o, nameof(CastArray3D<,>.Height))!);
-                            Write7BitInt(bw, (int)Accessors.GetPropertyValue(o, nameof(CastArray3D<,>.Width))!);
+                            bw.Write7BitInt((int)Accessors.GetPropertyValue(Accessors.GetPropertyValue(Accessors.GetPropertyValue(o, nameof(CastArray3D<,>.Buffer))!, nameof(CastArray<,>.Buffer))!, nameof(ArraySection<>.Offset))!);
+                            bw.Write7BitInt((int)Accessors.GetPropertyValue(o, nameof(CastArray3D<,>.Depth))!);
+                            bw.Write7BitInt((int)Accessors.GetPropertyValue(o, nameof(CastArray3D<,>.Height))!);
+                            bw.Write7BitInt((int)Accessors.GetPropertyValue(o, nameof(CastArray3D<,>.Width))!);
                         },
                     CreateArrayBackedCollectionInstanceFromArray = (br, t, a) =>
                     {
                         Type arrayType = a.GetType();
-                        var buffer = typeof(ArraySection<>).GetGenericType(arrayType.GetElementType()!).CreateInstance([arrayType, Reflector.IntType], a, Read7BitInt(br));
-                        return t.CreateInstance([buffer.GetType(), Reflector.IntType, Reflector.IntType, Reflector.IntType], buffer, Read7BitInt(br), Read7BitInt(br), Read7BitInt(br));
+                        var buffer = typeof(ArraySection<>).GetGenericType(arrayType.GetElementType()!).CreateInstance([arrayType, Reflector.IntType], a, br.Read7BitInt());
+                        return t.CreateInstance([buffer.GetType(), Reflector.IntType, Reflector.IntType, Reflector.IntType], buffer, br.Read7BitInt(), br.Read7BitInt(), br.Read7BitInt());
                     }
                 }
             },
@@ -2726,72 +2726,6 @@ namespace KGySoft.Serialization.Binary
             : IsCollectionType(dt) ? IsReinterpretedCollection(dt) ? 2 : 1
             : dt is DataTypes.Pointer or DataTypes.ByRef ? 1
             : 0;
-
-        private static void Write7BitInt(BinaryWriter bw, int value)
-        {
-            uint v = (uint)value;
-            while (v >= 0x80UL)
-            {
-                bw.Write((byte)(v | 0x80UL));
-                v >>= 7;
-            }
-
-            bw.Write((byte)v);
-        }
-
-        /// <summary>
-        /// Must be separated from Write7BitInt because -1 would result 10 bytes here and 5 there
-        /// </summary>
-        private static void Write7BitLong(BinaryWriter bw, ulong value)
-        {
-            while (value >= 0x80UL)
-            {
-                bw.Write((byte)(value | 0x80UL));
-                value >>= 7;
-            }
-
-            bw.Write((byte)value);
-        }
-
-        private static int Read7BitInt(BinaryReader br)
-        {
-            int result = 0;
-            int shift = 0;
-            byte b;
-            do
-            {
-                // Check for a corrupted stream. Max 4 * 7 bits are valid
-                if (shift == 35)
-                    Throw.SerializationException(Res.BinarySerializationInvalidStreamData);
-
-                b = br.ReadByte();
-
-                result |= (b & 0x7F) << shift;
-                shift += 7;
-            } while ((b & 0x80) != 0);
-
-            return result;
-        }
-
-        private static long Read7BitLong(BinaryReader br)
-        {
-            long result = 0L;
-            int shift = 0;
-            byte b;
-            do
-            {
-                // Check for a corrupted stream. Max 9 * 7 bits are valid
-                if (shift == 70)
-                    Throw.SerializationException(Res.BinarySerializationInvalidStreamData);
-
-                b = br.ReadByte();
-
-                result |= (b & 0x7FL) << shift;
-                shift += 7;
-            } while ((b & 0x80) != 0);
-
-            return result;
-        }
 
         private static void WriteDataType(BinaryWriter bw, DataTypes dataType)
         {

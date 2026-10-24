@@ -154,6 +154,9 @@ namespace KGySoft
         /// <summary>The comparer returned inconsistent results.</summary>
         internal static string IListInconsistentComparer => Get("IList_InconsistentComparer");
 
+        /// <summary>The stream contains an invalid 7 bit encoded integer.</summary>
+        internal static string Bad7BitInt => Get("Format_Bad7BitInt");
+
         #endregion
 
         #region General Internal

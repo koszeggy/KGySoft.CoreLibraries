@@ -34,7 +34,9 @@ using System.IO;
 using System.Linq;
 #endif
 using System.Reflection;
+#if NET6_0_OR_GREATER
 using System.Runtime.CompilerServices;
+#endif
 #if NET10_0_OR_GREATER
 using System.Runtime.InteropServices;
 #endif
@@ -380,7 +382,7 @@ namespace KGySoft.Serialization.Binary
                         _ => (int)Accessors.GetPropertyValue(collection, "Count")!
                     };
 
-                    Write7BitInt(bw, count);
+                    bw.Write7BitInt(count);
                 }
 
                 [RequiresUnreferencedCode("GetPropertyValue")]
@@ -401,7 +403,7 @@ namespace KGySoft.Serialization.Binary
                     int capacity = collection is CollectionWrapper wrapper
                         ? wrapper.Capacity
                         : (int)Accessors.GetPropertyValue(collection, "Capacity")!;
-                    Write7BitInt(bw, capacity);
+                    bw.Write7BitInt(capacity);
                 }
 
                 [RequiresUnreferencedCode("GetProperty, GetField")]
@@ -584,10 +586,10 @@ namespace KGySoft.Serialization.Binary
                 }
 
                 // 1.) Count
-                count = Read7BitInt(br);
+                count = br.Read7BitInt();
 
                 // 2.) Capacity
-                int capacity = HasCapacity ? Read7BitInt(br) : count;
+                int capacity = HasCapacity ? br.Read7BitInt() : count;
                 if (safeMode && (HasCapacity || CtorArguments?.Contains(CollectionCtorArguments.Capacity) == true))
                 {
                     int threshold = IsDictionary

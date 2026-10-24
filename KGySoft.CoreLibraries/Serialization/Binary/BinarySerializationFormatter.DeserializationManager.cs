@@ -478,8 +478,8 @@ namespace KGySoft.Serialization.Binary
                         for (int i = 0; i < rank; i++)
                         {
                             if (descriptor.Rank != 0)
-                                lowerBounds[i] = Read7BitInt(br);
-                            int len = Read7BitInt(br);
+                                lowerBounds[i] = br.Read7BitInt();
+                            int len = br.Read7BitInt();
                             lengths[i] = len;
                             TotalLength = safeMode
                                 ? checked(TotalLength * len)
@@ -834,20 +834,20 @@ namespace KGySoft.Serialization.Binary
                         return Enum.ToObject(enumType, br.ReadByte());
                     case DataTypes.Int16:
                         return Enum.ToObject(enumType,
-                            is7BitEncoded ? (short)Read7BitInt(br) : br.ReadInt16());
+                            is7BitEncoded ? (short)br.Read7BitInt() : br.ReadInt16());
                     case DataTypes.UInt16:
                         return Enum.ToObject(enumType,
-                            is7BitEncoded ? (ushort)Read7BitInt(br) : br.ReadUInt16());
+                            is7BitEncoded ? (ushort)br.Read7BitInt() : br.ReadUInt16());
                     case DataTypes.Int32:
-                        return Enum.ToObject(enumType, is7BitEncoded ? Read7BitInt(br) : br.ReadInt32());
+                        return Enum.ToObject(enumType, is7BitEncoded ? br.Read7BitInt() : br.ReadInt32());
                     case DataTypes.UInt32:
                         return Enum.ToObject(enumType,
-                            is7BitEncoded ? (uint)Read7BitInt(br) : br.ReadUInt32());
+                            is7BitEncoded ? (uint)br.Read7BitInt() : br.ReadUInt32());
                     case DataTypes.Int64:
-                        return Enum.ToObject(enumType, is7BitEncoded ? Read7BitLong(br) : br.ReadInt64());
+                        return Enum.ToObject(enumType, is7BitEncoded ? br.Read7BitLong() : br.ReadInt64());
                     case DataTypes.UInt64:
                         return Enum.ToObject(enumType,
-                            is7BitEncoded ? (ulong)Read7BitLong(br) : br.ReadUInt64());
+                            is7BitEncoded ? (ulong)br.Read7BitLong() : br.ReadUInt64());
                     default:
                         return Throw.InvalidOperationException<object>(Res.BinarySerializationInvalidEnumBase(DataTypeToString(GetUnderlyingSimpleType(dataType))));
                 }
@@ -866,7 +866,7 @@ namespace KGySoft.Serialization.Binary
 
             private static BitArray ReadBitArray(BinaryReader br)
             {
-                int length = Read7BitInt(br);
+                int length = br.Read7BitInt();
                 var values = new int[(length + 31) >> 5];
                 if (length > 0)
                 {
@@ -1064,7 +1064,7 @@ namespace KGySoft.Serialization.Binary
             private string ReadName(BinaryReader br)
             {
                 var names = cachedNames ??= [];
-                int id = Read7BitInt(br);
+                int id = br.Read7BitInt();
                 if ((uint)id > names.Count)
                     Throw.SerializationException(Res.BinarySerializationInvalidStreamData);
                 if (id < names.Count)
@@ -1086,7 +1086,7 @@ namespace KGySoft.Serialization.Binary
                 Type? type;
 
                 // type index
-                int index = Read7BitInt(br);
+                int index = br.Read7BitInt();
 
                 // DataTypes encoded type
                 if (index == EncodedTypeIndex)
@@ -1114,7 +1114,7 @@ namespace KGySoft.Serialization.Binary
                 }
 
                 // new type: assembly index
-                index = Read7BitInt(br);
+                index = br.Read7BitInt();
 
                 // new assembly: assembly and type names are both stored as strings
                 if (index == NewAssemblyIndex)
@@ -1174,7 +1174,7 @@ namespace KGySoft.Serialization.Binary
                             return descriptor;
                         case GenericTypeSpecifier.GenericParameter:
                             {
-                                var index = Read7BitInt(br);
+                                var index = br.Read7BitInt();
                                 if (index < 0 || index >= len)
                                     Throw.SerializationException(Res.BinarySerializationInvalidStreamData);
                                 result = new DataTypeDescriptor(typeDef.GetGenericArguments()[index]);
@@ -1302,7 +1302,7 @@ namespace KGySoft.Serialization.Binary
                     .FirstOrDefault(mi => mi.ToString() == signature);
                 if (method == null)
                     Throw.SerializationException(Res.BinarySerializationGenericMethodNotFound(signature, declaringType));
-                int argIndex = Read7BitInt(br);
+                int argIndex = br.Read7BitInt();
                 Type[] args = method.GetGenericArguments();
                 if (argIndex < 0 || argIndex >= args.Length)
                     Throw.SerializationException(Res.BinarySerializationInvalidStreamData);
@@ -1529,8 +1529,8 @@ namespace KGySoft.Serialization.Binary
                         break;
                 }
 
-                data.Index = Read7BitInt(br);
-                data.Length = Read7BitInt(br);
+                data.Index = br.Read7BitInt();
+                data.Length = br.Read7BitInt();
 #if NETCOREAPP2_1 // .NET Core 2.1 only: a manager based Memory has bit 31 set
                 if (memoryType == MemoryType.Manager)
                     data.Index |= 1 << 31;
@@ -1778,25 +1778,25 @@ namespace KGySoft.Serialization.Binary
                         case DataTypes.Int8:
                             return createdResult = br.ReadSByte();
                         case DataTypes.Int16:
-                            return createdResult = is7BitEncoded ? (short)Read7BitInt(br) : br.ReadInt16();
+                            return createdResult = is7BitEncoded ? (short)br.Read7BitInt() : br.ReadInt16();
                         case DataTypes.UInt16:
-                            return createdResult = is7BitEncoded ? (ushort)Read7BitInt(br) : br.ReadUInt16();
+                            return createdResult = is7BitEncoded ? (ushort)br.Read7BitInt() : br.ReadUInt16();
                         case DataTypes.Int32:
-                            return createdResult = is7BitEncoded ? Read7BitInt(br) : br.ReadInt32();
+                            return createdResult = is7BitEncoded ? br.Read7BitInt() : br.ReadInt32();
                         case DataTypes.UInt32:
-                            return createdResult = is7BitEncoded ? (uint)Read7BitInt(br) : br.ReadUInt32();
+                            return createdResult = is7BitEncoded ? (uint)br.Read7BitInt() : br.ReadUInt32();
                         case DataTypes.Int64:
-                            return createdResult = is7BitEncoded ? Read7BitLong(br) : br.ReadInt64();
+                            return createdResult = is7BitEncoded ? br.Read7BitLong() : br.ReadInt64();
                         case DataTypes.UInt64:
-                            return createdResult = is7BitEncoded ? (ulong)Read7BitLong(br) : br.ReadUInt64();
+                            return createdResult = is7BitEncoded ? (ulong)br.Read7BitLong() : br.ReadUInt64();
                         case DataTypes.Char:
-                            return createdResult = is7BitEncoded ? (char)Read7BitInt(br) : (char)br.ReadUInt16();
+                            return createdResult = is7BitEncoded ? (char)br.Read7BitInt() : (char)br.ReadUInt16();
                         case DataTypes.String:
                             return TryGetFromCache(out cachedResult) ? cachedResult : createdResult = br.ReadString();
                         case DataTypes.Single:
-                            return createdResult = is7BitEncoded ? BitConverter.ToSingle(BitConverter.GetBytes(Read7BitInt(br)), 0) : br.ReadSingle();
+                            return createdResult = is7BitEncoded ? BitConverter.ToSingle(BitConverter.GetBytes(br.Read7BitInt()), 0) : br.ReadSingle();
                         case DataTypes.Double:
-                            return createdResult = is7BitEncoded ? BitConverter.Int64BitsToDouble(Read7BitLong(br)) : br.ReadDouble();
+                            return createdResult = is7BitEncoded ? BitConverter.Int64BitsToDouble(br.Read7BitLong()) : br.ReadDouble();
                         case DataTypes.Decimal:
                             return createdResult = br.ReadDecimal();
                         case DataTypes.DateTime:
@@ -1811,9 +1811,9 @@ namespace KGySoft.Serialization.Binary
                             // the cached id for a DBNull is actually either 0 for null or a single id
                             return TryGetFromCache(out cachedResult) ? cachedResult : createdResult = DBNull.Value;
                         case DataTypes.IntPtr:
-                            return createdResult = new IntPtr(is7BitEncoded ? Read7BitLong(br) : br.ReadInt64());
+                            return createdResult = new IntPtr(is7BitEncoded ? br.Read7BitLong() : br.ReadInt64());
                         case DataTypes.UIntPtr:
-                            return createdResult = new UIntPtr(is7BitEncoded ? (ulong)Read7BitLong(br) : br.ReadUInt64());
+                            return createdResult = new UIntPtr(is7BitEncoded ? (ulong)br.Read7BitLong() : br.ReadUInt64());
                         case DataTypes.Object:
                             // object - returning object instance on (sub)root level, otherwise, doing recursion because can mean any type as an element type
                             if (dataTypeDescriptor.ParentDescriptor == null)
@@ -1854,7 +1854,7 @@ namespace KGySoft.Serialization.Binary
 
 #if !NET35
                         case DataTypes.BigInteger:
-                            return createdResult = new BigInteger(br.ReadBytes(Read7BitInt(br)));
+                            return createdResult = new BigInteger(br.ReadBytes(br.Read7BitInt()));
                         case DataTypes.Complex:
                             return createdResult = new Complex(br.ReadDouble(), br.ReadDouble());
 #else
@@ -2012,8 +2012,8 @@ namespace KGySoft.Serialization.Binary
 
             private StringBuilder ReadStringBuilder(BinaryReader br, bool addToCache)
             {
-                int capacity = Read7BitInt(br);
-                int maxCapacity = Read7BitInt(br);
+                int capacity = br.Read7BitInt();
+                int maxCapacity = br.Read7BitInt();
                 if (maxCapacity == Int32.MaxValue)
                     return new StringBuilder(ReadStringValue(br, addToCache), capacity);
                 var result = new StringBuilder(capacity, maxCapacity);
@@ -2023,7 +2023,7 @@ namespace KGySoft.Serialization.Binary
 
             private StringSegment ReadStringSegment(BinaryReader br, bool addToCache) => !br.ReadBoolean()
                 ? StringSegment.Null
-                : new StringSegment(ReadStringValue(br, addToCache), Read7BitInt(br), Read7BitInt(br));
+                : new StringSegment(ReadStringValue(br, addToCache), br.Read7BitInt(), br.Read7BitInt());
 
             private CompareInfo ReadCompareInfo(BinaryReader br, bool addToCache)
             {
@@ -2064,9 +2064,9 @@ namespace KGySoft.Serialization.Binary
                 ComparerType.Invariant => StringComparer.InvariantCulture,
                 ComparerType.InvariantIgnoreCase => StringComparer.InvariantCultureIgnoreCase,
 #if NETCOREAPP2_1_OR_GREATER || NETSTANDARD2_1_OR_GREATER
-                ComparerType.CultureSpecific => StringComparer.Create(CultureInfo.GetCultureInfo(ReadStringValue(br, addToCache)), (CompareOptions)Read7BitInt(br)),
+                ComparerType.CultureSpecific => StringComparer.Create(CultureInfo.GetCultureInfo(ReadStringValue(br, addToCache)), (CompareOptions)br.Read7BitInt()),
 #else
-                ComparerType.CultureSpecific => StringComparer.Create(CultureInfo.GetCultureInfo(ReadStringValue(br, addToCache)), (CompareOptions)Read7BitInt(br) == CompareOptions.IgnoreCase),
+                ComparerType.CultureSpecific => StringComparer.Create(CultureInfo.GetCultureInfo(ReadStringValue(br, addToCache)), (CompareOptions)br.Read7BitInt() == CompareOptions.IgnoreCase),
 #endif
 #if NET12_0_OR_GREATER // see if already available - https://github.com/dotnet/runtime/issues/77679
                 ComparerType.OrdinalNonRandomized => NonRandomizedStringEqualityComparer.Ordinal,
@@ -2086,9 +2086,9 @@ namespace KGySoft.Serialization.Binary
                 ComparerType.Invariant => StringSegmentComparer.InvariantCulture,
                 ComparerType.InvariantIgnoreCase => StringSegmentComparer.InvariantCultureIgnoreCase,
 #if NET35 || NET40 || NET45
-                ComparerType.CultureSpecific => StringSegmentComparer.Create(CultureInfo.GetCultureInfo(ReadStringValue(br, addToCache)), (CompareOptions)Read7BitInt(br) == CompareOptions.IgnoreCase),
+                ComparerType.CultureSpecific => StringSegmentComparer.Create(CultureInfo.GetCultureInfo(ReadStringValue(br, addToCache)), (CompareOptions)br.Read7BitInt() == CompareOptions.IgnoreCase),
 #else
-                ComparerType.CultureSpecific => StringSegmentComparer.Create(CultureInfo.GetCultureInfo(ReadStringValue(br, addToCache)), (CompareOptions)Read7BitInt(br)),
+                ComparerType.CultureSpecific => StringSegmentComparer.Create(CultureInfo.GetCultureInfo(ReadStringValue(br, addToCache)), (CompareOptions)br.Read7BitInt()),
 #endif
                 ComparerType.OrdinalRandomized => StringSegmentComparer.OrdinalRandomized,
                 ComparerType.OrdinalIgnoreCaseRandomized => StringSegmentComparer.OrdinalIgnoreCaseRandomized,
@@ -2118,7 +2118,7 @@ namespace KGySoft.Serialization.Binary
                 type = Nullable.GetUnderlyingType(type) ?? type;
                 if (!binarySerializableType.IsAssignableFrom(type))
                     Throw.SerializationException(Res.BinarySerializationNotBinarySerializable(type));
-                byte[] serData = br.ReadBytes(Read7BitInt(br));
+                byte[] serData = br.ReadBytes(br.Read7BitInt());
 
                 if (!Reflector.TryCreateEmptyObject(type, false, true, out object? result))
                     Throw.SerializationException(Res.BinarySerializationCannotCreateUninitializedObject(type));
@@ -2251,7 +2251,7 @@ namespace KGySoft.Serialization.Binary
 
                     // reading fields of current level
                     StringKeyedDictionary<FieldInfo> fields = SerializationHelper.GetSerializableFields(t);
-                    int count = Read7BitInt(br);
+                    int count = br.Read7BitInt();
 
                     // The tracked actually deserialized fields for validation. We could use fields.TryRemove instead (which is an extension now, calculating the hash code twice),
                     // but actual removing is rarely needed, and RtFieldInfo.GetHashCode is much faster than string's (which is used if Except is called in the end).
@@ -2299,7 +2299,7 @@ namespace KGySoft.Serialization.Binary
                     // skipping fields until the end of the serialized hierarchy
                     do
                     {
-                        int count = Read7BitInt(br);
+                        int count = br.Read7BitInt();
                         for (int i = 0; i < count; i++)
                         {
                             ReadName(br);
@@ -2316,7 +2316,7 @@ namespace KGySoft.Serialization.Binary
             {
                 Type type = obj.GetType();
                 SerializationInfo si = new SerializationInfo(type, new FormatterConverter());
-                int count = Read7BitInt(br);
+                int count = br.Read7BitInt();
 
                 // reading content into si
                 for (int i = 0; i < count; i++)
@@ -2367,7 +2367,7 @@ namespace KGySoft.Serialization.Binary
                 do
                 {
                     // reading fields of current level
-                    int count = Read7BitInt(br);
+                    int count = br.Read7BitInt();
                     for (int i = 0; i < count; i++)
                     {
                         string name = ReadName(br);
@@ -2434,7 +2434,7 @@ namespace KGySoft.Serialization.Binary
                 StringKeyedDictionary<FieldInfo> fields = SerializationHelper.GetFieldsWithUniqueNames(obj.GetType(), false);
 
                 // Reading the custom content and trying to identify them as fields
-                int count = Read7BitInt(br);
+                int count = br.Read7BitInt();
                 List<FieldInfo>? deserializedFields = SafeModeStrict && !IgnoreObjectChanges ? new List<FieldInfo>(count) : null;
                 for (int i = 0; i < count; i++)
                 {
@@ -2481,7 +2481,7 @@ namespace KGySoft.Serialization.Binary
                         Throw.SerializationException(Res.BinarySerializationValueTypeContainsReferenceOrPointerSafe(structType));
                 }
 
-                byte[] rawData = br.ReadBytes(Read7BitInt(br));
+                byte[] rawData = br.ReadBytes(br.Read7BitInt());
                 object result = BinarySerializer.DeserializeValueType(structType, rawData);
                 OnDeserializing(result);
                 OnDeserialized(result);
@@ -2552,7 +2552,7 @@ namespace KGySoft.Serialization.Binary
             private bool TryGetCachedObject(BinaryReader br, out object? result)
             {
                 Dictionary<int, object?> cache = IdCache;
-                int id = Read7BitInt(br);
+                int id = br.Read7BitInt();
                 if (cache.TryGetValue(id, out result))
                     return true;
 

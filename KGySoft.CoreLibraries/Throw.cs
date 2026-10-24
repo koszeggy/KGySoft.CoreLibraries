@@ -130,7 +130,10 @@ namespace KGySoft
 
         [MethodImpl(MethodImplOptions.NoInlining)][ContractAnnotation("=> halt")][DoesNotReturn]internal static void OperationCanceledException() => throw new OperationCanceledException(Res.OperationCanceled);
 
-        [MethodImpl(MethodImplOptions.NoInlining)][ContractAnnotation("=> halt")][DoesNotReturn]internal static void FormatException() => throw new FormatException(Res.ArgumentInvalidString);
+        [MethodImpl(MethodImplOptions.NoInlining)][ContractAnnotation("=> halt")][DoesNotReturn]internal static void FormatException() => throw CreateFormatException(Res.ArgumentInvalidString);
+        [MethodImpl(MethodImplOptions.NoInlining)][ContractAnnotation("=> halt")][DoesNotReturn]internal static void FormatException(string message) => throw CreateFormatException(message);
+        
+        [MethodImpl(MethodImplOptions.NoInlining)][ContractAnnotation("=> halt")][DoesNotReturn]internal static void BadImageFormatException(string message) => throw CreateBadImageFormatException(message);
 
         #endregion
 
@@ -151,6 +154,8 @@ namespace KGySoft
         private static Exception CreateTypeLoadException(string message, Exception? inner = null) => new TypeLoadException(message, inner);
         private static Exception CreateSerializationException(string message, Exception? inner = null) => new SerializationException(message, inner);
         private static Exception CreatePlatformNotSupportedException(string message) => new PlatformNotSupportedException(message);
+        private static Exception CreateFormatException(string message) => new FormatException(message);
+        private static Exception CreateBadImageFormatException(string message) => new BadImageFormatException(message);
 
         #endregion
 

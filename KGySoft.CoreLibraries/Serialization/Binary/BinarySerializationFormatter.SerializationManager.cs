@@ -186,7 +186,7 @@ namespace KGySoft.Serialization.Binary
             private static void WriteBitArray(BinaryWriter bw, BitArray bitArray)
             {
                 int length = bitArray.Length;
-                Write7BitInt(bw, bitArray.Length);
+                bw.Write7BitInt(bitArray.Length);
                 if (length > 0)
                 {
                     int[] value = bitArray.GetUnderlyingArray();
@@ -205,7 +205,7 @@ namespace KGySoft.Serialization.Binary
             private static void WriteBigInteger(BinaryWriter bw, BigInteger value)
             {
                 byte[] bytes = value.ToByteArray();
-                Write7BitInt(bw, bytes.Length);
+                bw.Write7BitInt(bytes.Length);
                 bw.Write(bytes);
             }
 
@@ -348,7 +348,7 @@ namespace KGySoft.Serialization.Binary
                 {
                     Debug.Assert(type.DeclaringMethod == null, "Generic method parameters are handled separately");
                     bw.Write((byte)GenericTypeSpecifier.GenericParameter);
-                    Write7BitInt(bw, type.GenericParameterPosition);
+                    bw.Write7BitInt(type.GenericParameterPosition);
                     return;
                 }
 
@@ -697,7 +697,7 @@ namespace KGySoft.Serialization.Binary
                 // storing the value as 7-bit encoded int, which will be shorter
                 if (compress)
                 {
-                    Write7BitLong(bw, value);
+                    bw.Write7BitLong(value);
                     return;
                 }
 
@@ -951,8 +951,8 @@ namespace KGySoft.Serialization.Binary
 
             private void WriteStringBuilder(BinaryWriter bw, StringBuilder sb, bool isRoot)
             {
-                Write7BitInt(bw, sb.Capacity);
-                Write7BitInt(bw, sb.MaxCapacity);
+                bw.Write7BitInt(sb.Capacity);
+                bw.Write7BitInt(sb.MaxCapacity);
                 WriteStringValue(bw, sb.ToString(), isRoot);
             }
 
@@ -963,8 +963,8 @@ namespace KGySoft.Serialization.Binary
                     return;
 
                 WriteStringValue(bw, stringSegment.UnderlyingString!, isRoot);
-                Write7BitInt(bw, stringSegment.Offset);
-                Write7BitInt(bw, stringSegment.Length);
+                bw.Write7BitInt(stringSegment.Offset);
+                bw.Write7BitInt(stringSegment.Length);
             }
 
             private void WriteCompareInfo(BinaryWriter bw, CompareInfo compareInfo, bool isRoot)
@@ -1056,7 +1056,7 @@ namespace KGySoft.Serialization.Binary
                 {
                     bw.Write((byte)ComparerType.CultureSpecific);
                     WriteStringValue(bw, compareInfo.Name, isRoot);
-                    Write7BitInt(bw, (int)compareOptions);
+                    bw.Write7BitInt((int)compareOptions);
                     return;
                 }
 
@@ -1069,7 +1069,7 @@ namespace KGySoft.Serialization.Binary
                 {
                     bw.Write((byte)ComparerType.CultureSpecific);
                     WriteStringValue(bw, compareInfo.Name, isRoot);
-                    Write7BitInt(bw, (int)compareOptions);
+                    bw.Write7BitInt((int)compareOptions);
                     return;
                 }
 
@@ -1111,7 +1111,7 @@ namespace KGySoft.Serialization.Binary
                 CompareInfo compareInfo = comparer.CompareInfo ?? Throw.InternalError<CompareInfo>($"Unexpected StringSegmentComparer: {comparer.GetType().FullName}");
                 bw.Write((byte)ComparerType.CultureSpecific);
                 WriteStringValue(bw, compareInfo.Name, isRoot);
-                Write7BitInt(bw, (int)comparer.CompareOptions);
+                bw.Write7BitInt((int)comparer.CompareOptions);
             }
 
             [SecurityCritical]
@@ -1467,8 +1467,8 @@ namespace KGySoft.Serialization.Binary
                     for (int i = 0; i < array.Rank; i++)
                     {
                         if (i != 0 || !type.IsZeroBasedArray())
-                            Write7BitInt(bw, array.GetLowerBound(i));
-                        Write7BitInt(bw, array.GetLength(i));
+                            bw.Write7BitInt(array.GetLowerBound(i));
+                        bw.Write7BitInt(array.GetLength(i));
                     }
                 }
 
@@ -1628,8 +1628,8 @@ namespace KGySoft.Serialization.Binary
 
                 // A negative index (.NET Core 2.1: length) means a pinned object. We always clear the pinned bit because the deserialized instance is never pinned.
                 // A negative length indicates MemoryManager usage (.NET Core 2.1 only). It's restored on deserialization when targeting .NET Core 2.1.
-                Write7BitInt(bw, data.Index & Int32.MaxValue);
-                Write7BitInt(bw, data.Length & Int32.MaxValue);
+                bw.Write7BitInt(data.Index & Int32.MaxValue);
+                bw.Write7BitInt(data.Length & Int32.MaxValue);
             }
 #endif
 
@@ -1791,7 +1791,7 @@ namespace KGySoft.Serialization.Binary
                             WriteName(bw, t.Name);
 
                         // writing the fields
-                        Write7BitInt(bw, fields.Count);
+                        bw.Write7BitInt(fields.Count);
                         foreach (FieldInfo field in fields)
                         {
                             WriteName(bw, field.Name);
@@ -1886,7 +1886,7 @@ namespace KGySoft.Serialization.Binary
                     MarkCustomSerialized(bw, identity, true);
 
                 // 3.) Serialization part.
-                Write7BitInt(bw, si.MemberCount);
+                bw.Write7BitInt(si.MemberCount);
                 foreach (SerializationEntry entry in si)
                 {
                     // name
@@ -1911,13 +1911,13 @@ namespace KGySoft.Serialization.Binary
                 var names = nameIndexCache ??= new StringKeyedDictionary<int>();
                 if (names.TryGetValue(name, out int id))
                 {
-                    Write7BitInt(bw, id);
+                    bw.Write7BitInt(id);
                     return;
                 }
 
                 id = names.Count;
                 names[name] = id;
-                Write7BitInt(bw, id);
+                bw.Write7BitInt(id);
                 bw.Write(name);
             }
 
@@ -1980,7 +1980,7 @@ namespace KGySoft.Serialization.Binary
                 // The requested type (including constructed ones and parameters) is known
                 if (index != -1)
                 {
-                    Write7BitInt(bw, index);
+                    bw.Write7BitInt(index);
                     if (allowOpenTypes && type.IsGenericTypeDefinition)
                         WriteGenericSpecifier(bw, type);
                     return;
@@ -2091,7 +2091,7 @@ namespace KGySoft.Serialization.Binary
                     if (encodedDt.Current is not (DataTypes.Pointer or DataTypes.ByRef))
                         return false;
 
-                    Write7BitInt(bw, EncodedTypeIndex);
+                    bw.Write7BitInt(EncodedTypeIndex);
 
                     do
                     {
@@ -2139,14 +2139,14 @@ namespace KGySoft.Serialization.Binary
 
                     // Pure element type: we are done
                     if (!processed)
-                        Write7BitInt(bw, EncodedTypeIndex);
+                        bw.Write7BitInt(EncodedTypeIndex);
                     WriteDataType(bw, elementDataType);
                     return true;
                 }
 
                 // Collection types below
                 if (!processed)
-                    Write7BitInt(bw, EncodedTypeIndex);
+                    bw.Write7BitInt(EncodedTypeIndex);
 
                 bool isGeneric = type.IsGenericType;
                 bool isTypeDef = type.IsGenericTypeDefinition;
@@ -2232,7 +2232,7 @@ namespace KGySoft.Serialization.Binary
                     isNewType = true;
                 }
 
-                Write7BitInt(bw, index);
+                bw.Write7BitInt(index);
 
                 // 2.) New type: Assembly index (and name for new ones)
                 if (isNewType)
@@ -2241,11 +2241,11 @@ namespace KGySoft.Serialization.Binary
 
                     // known assembly
                     if (index != -1)
-                        Write7BitInt(bw, index);
+                        bw.Write7BitInt(index);
                     // new assembly: writing also the name
                     else
                     {
-                        Write7BitInt(bw, NewAssemblyIndex);
+                        bw.Write7BitInt(NewAssemblyIndex);
                         WriteNewAssembly(bw, rootType.Assembly, boundAsmName);
                     }
 
@@ -2291,22 +2291,22 @@ namespace KGySoft.Serialization.Binary
                 // The requested type (including constructed ones and parameters) is known
                 if (index != -1)
                 {
-                    Write7BitInt(bw, index);
+                    bw.Write7BitInt(index);
                     return;
                 }
 
-                Write7BitInt(bw, NewTypeIndex);
+                bw.Write7BitInt(NewTypeIndex);
 
                 // 2.) Assembly index
                 index = GetAssemblyIndex(origType, ref explicitAsmName!);
 
                 // known assembly
                 if (index != -1)
-                    Write7BitInt(bw, index);
+                    bw.Write7BitInt(index);
                 // new assembly: writing also the name
                 else
                 {
-                    Write7BitInt(bw, NewAssemblyIndex);
+                    bw.Write7BitInt(NewAssemblyIndex);
                     WriteNewAssembly(bw, origType.Assembly, explicitAsmName);
                 }
 
@@ -2331,7 +2331,7 @@ namespace KGySoft.Serialization.Binary
                 Type declaringType = type.DeclaringType!;
                 WriteType(bw, declaringType, true);
                 bw.Write(type.DeclaringMethod!.ToString()!);
-                Write7BitInt(bw, type.GenericParameterPosition);
+                bw.Write7BitInt(type.GenericParameterPosition);
 
                 AddToTypeCache(type);
             }
@@ -2350,7 +2350,7 @@ namespace KGySoft.Serialization.Binary
 
                 // 1.) parameters
                 Type[] types = type.GetFunctionPointerParameterTypes();
-                Write7BitInt(bw, types.Length);
+                bw.Write7BitInt(types.Length);
                 foreach (Type t in types)
                     WriteType(bw, t, allowOpenTypes);
 
@@ -2363,7 +2363,7 @@ namespace KGySoft.Serialization.Binary
                 if (isUnmanaged)
                 {
                     types = type.GetFunctionPointerCallingConventions();
-                    Write7BitInt(bw, types.Length);
+                    bw.Write7BitInt(types.Length);
                     foreach (Type t in types)
                         WriteType(bw, t, allowOpenTypes);
                 }
@@ -2415,13 +2415,13 @@ namespace KGySoft.Serialization.Binary
                     {
                         if (idCacheByValue.TryGetValue(data, out int id))
                         {
-                            Write7BitInt(bw, id);
+                            bw.Write7BitInt(id);
                             return true;
                         }
                     }
 
                     idCacheByValue.Add(data, ++idCounter);
-                    Write7BitInt(bw, idCounter);
+                    bw.Write7BitInt(idCounter);
                     return false;
                 }
 
@@ -2432,13 +2432,13 @@ namespace KGySoft.Serialization.Binary
                 {
                     if (idCacheByRef.TryGetValue(data, out int id))
                     {
-                        Write7BitInt(bw, id);
+                        bw.Write7BitInt(id);
                         return true;
                     }
                 }
 
                 idCacheByRef.Add(data, ++idCounter);
-                Write7BitInt(bw, idCounter);
+                bw.Write7BitInt(idCounter);
                 return false;
             }
 
@@ -2458,7 +2458,7 @@ namespace KGySoft.Serialization.Binary
 
                 OnSerializing(instance);
                 byte[] rawData = instance.Serialize(Options);
-                Write7BitInt(bw, rawData.Length);
+                bw.Write7BitInt(rawData.Length);
                 bw.Write(rawData);
                 OnSerialized(instance);
             }
@@ -2479,7 +2479,7 @@ namespace KGySoft.Serialization.Binary
 
                 OnSerializing(data);
                 byte[] rawData = BinarySerializer.SerializeValueType(data);
-                Write7BitInt(bw, rawData.Length);
+                bw.Write7BitInt(rawData.Length);
                 bw.Write(rawData);
                 OnSerialized(data);
             }
