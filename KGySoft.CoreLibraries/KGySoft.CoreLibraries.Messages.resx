@@ -707,6 +707,9 @@ You can try to enable the RecursiveSerializationAsFallback flag, though the seri
   <data name="Reflection_CannotResolveAssemblyFormat" xml:space="preserve">
     <value>Cannot resolve assembly: "{0}".</value>
   </data>
+  <data name="Reflection_CannotResolveTypeFormat" xml:space="preserve">
+    <value>Could not resolve type name "{0}".</value>
+  </data>
   <data name="Reflection_InvalidAssemblyNameFormat" xml:space="preserve">
     <value>Assembly name is invalid: "{0}".</value>
   </data>
@@ -770,9 +773,6 @@ You can try to enable the RecursiveSerializationAsFallback flag, though the seri
   <data name="BinarySerialization_CannotResolveAssemblySafeFormat" xml:space="preserve">
     <value>Cannot resolve assembly in safe mode: "{0}".
 You may try to preload the assembly before deserialization or to disable SafeMode if the serialization stream is from a trusted source.</value>
-  </data>
-  <data name="BinarySerialization_CannotResolveTypeFormat" xml:space="preserve">
-    <value>Could not resolve type name "{0}".</value>
   </data>
   <data name="BinarySerialization_CannotResolveExpectedTypeSafeFormat" xml:space="preserve">
     <value>Unexpected type name "{0}".
@@ -913,9 +913,6 @@ SerializedType _ = typeof(MySerializedType);</value>
   </data>
   <data name="XmlSerialization_CannotDetermineElementTypeFormat" xml:space="preserve">
     <value>Could not determine type of element in collection "{0}".</value>
-  </data>
-  <data name="XmlSerialization_CannotResolveTypeFormat" xml:space="preserve">
-    <value>Could not resolve type: "{0}".</value>
   </data>
   <data name="XmlSerialization_CannotResolveTypeSafeFormat" xml:space="preserve">
     <value>Could not resolve type in safe mode: "{0}".

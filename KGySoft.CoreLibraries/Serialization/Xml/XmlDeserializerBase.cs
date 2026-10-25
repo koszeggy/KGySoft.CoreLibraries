@@ -889,7 +889,7 @@ namespace KGySoft.Serialization.Xml
                 if (SafeMode == XmlSafeMode.Strict)
                     Throw.InvalidOperationException<Type>(Res.XmlSerializationCannotResolveTypeSafe(typeName));
                 else
-                    Throw.ReflectionException<Type>(Res.XmlSerializationCannotResolveType(typeName));
+                    Throw.ReflectionException<Type>(Res.ReflectionCannotResolveType(typeName));
             }
 
             // Some unsafe types are XML-serializable (e.g. DataSet/DataTable), so we must check the result in SafeMode

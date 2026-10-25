@@ -185,7 +185,7 @@ namespace KGySoft.Serialization.Binary
                 return result;
 
             string message = String.IsNullOrEmpty(assemblyName)
-                ? Res.BinarySerializationCannotResolveType(typeName)
+                ? Res.ReflectionCannotResolveType(typeName)
                 : SafeMode
                     ? Res.BinarySerializationCannotResolveTypeInAssemblySafe(typeName, assemblyName)
                     : Res.BinarySerializationCannotResolveTypeInAssembly(typeName, assemblyName);

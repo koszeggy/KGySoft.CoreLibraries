@@ -720,9 +720,6 @@ namespace KGySoft
         /// You may try to preload the assembly before deserialization or to disable SafeMode if the serialization stream is from a trusted source.</summary>
         internal static string BinarySerializationCannotResolveAssemblySafe(string name) => Get("BinarySerialization_CannotResolveAssemblySafeFormat", name);
 
-        /// <summary>Could not resolve type name "{0}".</summary>
-        internal static string BinarySerializationCannotResolveType(string dataType) => Get("BinarySerialization_CannotResolveTypeFormat", dataType);
-
         /// <summary>Unexpected type name "{0}".
         /// In safe mode you should specify the expected types in the expectedCustomTypes parameter of the deserialization methods.</summary>
         internal static string BinarySerializationCannotResolveExpectedTypeSafe(string dataType) => Get("BinarySerialization_CannotResolveExpectedTypeSafeFormat", dataType);
@@ -1052,6 +1049,9 @@ namespace KGySoft
         /// <summary>Cannot resolve assembly: "{0}".</summary>
         internal static string ReflectionCannotResolveAssembly(string name) => Get("Reflection_CannotResolveAssemblyFormat", name);
 
+        /// <summary>Could not resolve type name "{0}".</summary>
+        internal static string ReflectionCannotResolveType(string typeName) => Get("Reflection_CannotResolveTypeFormat", typeName);
+
         /// <summary>Assembly name is invalid: "{0}".</summary>
         internal static string ReflectionInvalidAssemblyName(string name) => Get("Reflection_InvalidAssemblyNameFormat", name);
 
@@ -1249,9 +1249,6 @@ namespace KGySoft
 
         /// <summary>Root named "object" expected but "{0}" found.</summary>
         internal static string XmlSerializationRootObjectExpected(string name) => Get("XmlSerialization_RootObjectExpectedFormat", name);
-
-        /// <summary>Could not resolve type: "{0}".</summary>
-        internal static string XmlSerializationCannotResolveType(string typeName) => Get("XmlSerialization_CannotResolveTypeFormat", typeName);
 
         /// <summary>Could not resolve type in safe mode: "{0}".
         /// In safe mode you must specify every non-natively supported type that are expected to be present in the XML stream.</summary>

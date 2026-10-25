@@ -375,7 +375,7 @@ namespace KGySoft.Serialization.Binary
 
             string message = SafeMode
                 ? Res.SerializationUnexpectedTypeSafe(fullName)
-                : Res.BinarySerializationCannotResolveType(fullName);
+                : Res.ReflectionCannotResolveType(fullName);
             return Throw.SerializationException<Type>(message);
         }
 

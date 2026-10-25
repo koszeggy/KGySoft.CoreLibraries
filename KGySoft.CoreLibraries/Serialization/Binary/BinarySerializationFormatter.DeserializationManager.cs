@@ -2995,7 +2995,7 @@ namespace KGySoft.Serialization.Binary
                 if (result is null)
                 {
                     string message = assembly.StoredName == null
-                        ? Res.BinarySerializationCannotResolveType(typeName)
+                        ? Res.ReflectionCannotResolveType(typeName)
                         : Res.BinarySerializationCannotResolveTypeInAssembly(typeName, assembly.StoredName);
                     Throw.SerializationException(message);
                 }
