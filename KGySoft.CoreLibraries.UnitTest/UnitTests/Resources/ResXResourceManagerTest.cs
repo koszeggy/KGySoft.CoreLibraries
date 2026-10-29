@@ -698,11 +698,17 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
 
         private ResourceManager CreateResourceManager(string name, [CanBeNull]CultureInfo neutralLang = null)
         {
-            if (IsAot)
-                name += "_AOT";
-            var result = new ResourceManager(name, GetType().Assembly);
+            // NOTE: ResourceManager would throw exceptions in AOT mode, so using our HRM in CompiledOnly mode as a reference instead
+            var result = IsAot
+                ? new HybridResourceManager(name, GetType().Assembly) { Source = ResourceManagerSources.CompiledOnly }
+                : new ResourceManager(name, GetType().Assembly);
             if (neutralLang != null)
+            {
                 Reflector.SetField(result, "_neutralResourcesCulture", neutralLang);
+                if (result is HybridResourceManager)
+                    Reflector.SetField(result, "neutralResourcesCulture", neutralLang);
+            }
+
             return result;
         }
 

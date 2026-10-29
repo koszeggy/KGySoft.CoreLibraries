@@ -15,6 +15,7 @@
 
 #region Usings
 
+#region Used Namespaces
 using System;
 using System.Globalization;
 using System.IO;
@@ -27,6 +28,13 @@ using KGySoft.Reflection;
 using KGySoft.Resources;
 
 using NUnit.Framework;
+#endregion
+
+#region Used Aliases
+#if NET35
+using ResXResourceSet = KGySoft.Resources.ResXResourceSet;
+#endif
+#endregion
 
 #endregion
 
@@ -38,6 +46,7 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
         #region Constants
 
         private const string resXBaseName = "TestResourceResX";
+        private const string compiledBaseName = "KGySoft.CoreLibraries.Resources.TestCompiledResource";
 
         #endregion
 
@@ -52,12 +61,6 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
 
         #endregion
 
-        #region Properties
-
-        private string CompiledBaseName => $"KGySoft.CoreLibraries.Resources.TestCompiledResource{(IsAot ? "_AOT" : null)}";
-
-        #endregion
-
         #region Methods
 
         #region Public Methods
@@ -65,9 +68,7 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
         [Test]
         public void GetStringTest()
         {
-            Console.WriteLine(Res.ArgumentContainsNull);
-
-            var manager = new HybridResourceManager(CompiledBaseName, GetType().Assembly, resXBaseName);
+            var manager = new HybridResourceManager(compiledBaseName, GetType().Assembly, resXBaseName);
 
             // When a resource exists in both compiled and resx: resx is taken first
             string resName = "TestString";
@@ -158,7 +159,7 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
         [Test]
         public void GetMetaStringTest()
         {
-            var manager = new HybridResourceManager(CompiledBaseName, GetType().Assembly, resXBaseName);
+            var manager = new HybridResourceManager(compiledBaseName, GetType().Assembly, resXBaseName);
             var resName = "TestString";
 
             manager.Source = ResourceManagerSources.CompiledAndResX;
@@ -197,7 +198,7 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
         [Test]
         public void GetObjectTest()
         {
-            var manager = new HybridResourceManager(CompiledBaseName, GetType().Assembly, resXBaseName);
+            var manager = new HybridResourceManager(compiledBaseName, GetType().Assembly, resXBaseName);
 
             // When a resource exists in both compiled and resx: resx is taken first
             var resName = "TestString";
@@ -278,7 +279,7 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
         [Test]
         public void GetStreamTest()
         {
-            var manager = new HybridResourceManager(CompiledBaseName, GetType().Assembly, resXBaseName);
+            var manager = new HybridResourceManager(compiledBaseName, GetType().Assembly, resXBaseName);
 
             // Memory stream can be obtained from both compiled and resx, compiled is an unmanaged memory stream
             var resName = "TestSound";
@@ -336,13 +337,13 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
         [Test]
         public void GetResourceSetTest()
         {
-            var manager = new HybridResourceManager(CompiledBaseName, GetType().Assembly, resXBaseName);
+            var manager = new HybridResourceManager(compiledBaseName, GetType().Assembly, resXBaseName);
 
             // checking that invariant exists in all strategies and it has the correct type
             manager.Source = ResourceManagerSources.ResXOnly;
             Assert.AreEqual("ResXResourceSet", manager.GetResourceSet(inv, loadIfExists: true, tryParents: false).GetType().Name);
             manager.Source = ResourceManagerSources.CompiledOnly;
-            Assert.AreEqual("RuntimeResourceSet", manager.GetResourceSet(inv, loadIfExists: true, tryParents: false).GetType().Name);
+            Assert.AreEqual("CompiledResourceSet", manager.GetResourceSet(inv, loadIfExists: true, tryParents: false).GetType().Name);
             manager.Source = ResourceManagerSources.CompiledAndResX;
             var rsInv = manager.GetResourceSet(inv, loadIfExists: true, tryParents: false);
             Assert.AreEqual("HybridResourceSet", rsInv.GetType().Name);
@@ -380,7 +381,7 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
             Assert.IsNull(manager.GetResourceSet(inv, loadIfExists: true, tryParents: false));
 
             // loading a resource set where there are more compiled ones and just invariant resx
-            manager = new HybridResourceManager(CompiledBaseName, GetType().Assembly, "TestRes");
+            manager = new HybridResourceManager(compiledBaseName, GetType().Assembly, "TestRes");
             Assert.AreEqual("HybridResourceSet", manager.GetResourceSet(inv, true, false).GetType().Name);
 
             // enUS exists only in compiled
@@ -391,7 +392,7 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
 #endif
             Assert.IsNotNull(rsEnUS);
 
-            Assert.AreEqual("RuntimeResourceSet", rsEnUS.GetType().Name);
+            Assert.AreEqual("CompiledResourceSet", rsEnUS.GetType().Name);
 
             // but an expando RS can be forced for it
             Assert.AreEqual("HybridResourceSet", manager.GetExpandoResourceSet(enUS, ResourceSetRetrieval.LoadIfExists, false).GetType().Name);
@@ -574,7 +575,7 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
         [Test]
         public void SetNullAndRemoveTest()
         {
-            var manager = new HybridResourceManager(CompiledBaseName, GetType().Assembly, resXBaseName);
+            var manager = new HybridResourceManager(compiledBaseName, GetType().Assembly, resXBaseName);
             var resName = "TestString";
             var resEnUs = manager.GetObject(resName, enUS);
 
@@ -616,7 +617,7 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
         [Test]
         public void EnumeratorTest()
         {
-            var manager = new HybridResourceManager(CompiledBaseName, GetType().Assembly, resXBaseName);
+            var manager = new HybridResourceManager(compiledBaseName, GetType().Assembly, resXBaseName);
             var resName = "TestString";
 
             manager.Source = ResourceManagerSources.CompiledOnly;
@@ -669,7 +670,7 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
         [Test]
         public void SaveTest()
         {
-            var manager = new HybridResourceManager(CompiledBaseName, GetType().Assembly, resXBaseName);
+            var manager = new HybridResourceManager(compiledBaseName, GetType().Assembly, resXBaseName);
 
             // empty manager: save all is false even if forcing
             Assert.IsFalse(manager.IsModified);
@@ -718,13 +719,13 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
         [Test]
         public void DisposeTest()
         {
-            var manager = new HybridResourceManager(CompiledBaseName, GetType().Assembly, resXBaseName);
+            var manager = new HybridResourceManager(compiledBaseName, GetType().Assembly, resXBaseName);
             manager.Dispose();
             AssertThrows<ObjectDisposedException>(() => manager.ReleaseAllResources());
             AssertThrows<ObjectDisposedException>(() => manager.GetString("TestString"));
             manager.Dispose(); // this will not throw anything
 
-            manager = new HybridResourceManager(CompiledBaseName, GetType().Assembly, resXBaseName);
+            manager = new HybridResourceManager(compiledBaseName, GetType().Assembly, resXBaseName);
             manager.Source = ResourceManagerSources.CompiledOnly;
             manager.Dispose();
             AssertThrows<ObjectDisposedException>(() => manager.ReleaseAllResources());

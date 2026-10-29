@@ -64,7 +64,7 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
 
             internal void UseDrmRemotely(bool useLanguageSettings, CultureInfo testCulture)
             {
-                var manager = new DynamicResourceManager(CompiledBaseName, GetType().Assembly, resXBaseName)
+                var manager = new DynamicResourceManager(compiledBaseName, GetType().Assembly, resXBaseName)
                 {
                     AutoAppend = AutoAppendOptions.None,
                     UseLanguageSettings = useLanguageSettings,
@@ -90,6 +90,7 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
         #region Constants
 
         private const string resXBaseName = "TestResourceResX";
+        private const string compiledBaseName = "KGySoft.CoreLibraries.Resources.TestCompiledResource";
 
         #endregion
 
@@ -112,12 +113,6 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
         private CultureInfo huRunicHULowland = default!; // hu-Runic-HU-lowland: specific under hu-Runic-HU    
 
         #endregion
-
-        #endregion
-
-        #region Properties
-
-        private static string CompiledBaseName => $"KGySoft.CoreLibraries.Resources.TestCompiledResource{(IsAot ? "_AOT" : null)}";
 
         #endregion
 
@@ -218,7 +213,7 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
         [Test]
         public void MergeNeutralTest()
         {
-            var manager = new DynamicResourceManager(CompiledBaseName, GetType().Assembly, resXBaseName)
+            var manager = new DynamicResourceManager(compiledBaseName, GetType().Assembly, resXBaseName)
             {
                 AutoSave = AutoSaveOptions.None,
                 AutoAppend = AutoAppendOptions.AppendLastNeutralCulture
@@ -286,7 +281,7 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
         [Test]
         public void MergeNeutralOnLoadTest()
         {
-            var manager = new DynamicResourceManager(CompiledBaseName, GetType().Assembly, resXBaseName)
+            var manager = new DynamicResourceManager(compiledBaseName, GetType().Assembly, resXBaseName)
             {
                 AutoSave = AutoSaveOptions.None,
                 AutoAppend = AutoAppendOptions.AppendLastNeutralCulture | AutoAppendOptions.AppendOnLoad
@@ -345,7 +340,7 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
         [Test]
         public void MergeSpecificTest()
         {
-            var manager = new DynamicResourceManager(CompiledBaseName, GetType().Assembly, resXBaseName)
+            var manager = new DynamicResourceManager(compiledBaseName, GetType().Assembly, resXBaseName)
             {
                 AutoSave = AutoSaveOptions.None,
                 AutoAppend = AutoAppendOptions.AppendLastSpecificCulture
@@ -390,7 +385,7 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
         [Test]
         public void MergeSpecificOnLoadTest()
         {
-            var manager = new DynamicResourceManager(CompiledBaseName, GetType().Assembly, resXBaseName)
+            var manager = new DynamicResourceManager(compiledBaseName, GetType().Assembly, resXBaseName)
             {
                 AutoSave = AutoSaveOptions.None,
                 AutoAppend = AutoAppendOptions.AppendLastSpecificCulture | AutoAppendOptions.AppendOnLoad
@@ -456,7 +451,7 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
         public void NonContiguousProxyTest()
         {
             // now it is like HRM
-            var manager = new DynamicResourceManager(CompiledBaseName, GetType().Assembly, resXBaseName)
+            var manager = new DynamicResourceManager(compiledBaseName, GetType().Assembly, resXBaseName)
             {
                 AutoSave = AutoSaveOptions.None,
                 AutoAppend = AutoAppendOptions.None
@@ -578,7 +573,7 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
             LanguageSettings.DynamicResourceManagersAutoAppend = AutoAppendOptions.None;
             string key = "testKey";
             string value = "test value";
-            var manager = new DynamicResourceManager(CompiledBaseName, GetType().Assembly, resXBaseName)
+            var manager = new DynamicResourceManager(compiledBaseName, GetType().Assembly, resXBaseName)
             {
                 AutoAppend = AutoAppendOptions.None,
             };
@@ -686,7 +681,7 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
                 // Dispose, central
                 LanguageSettings.DynamicResourceManagersSource = ResourceManagerSources.CompiledAndResX;
                 LanguageSettings.DynamicResourceManagersAutoSave = AutoSaveOptions.Dispose;
-                manager = new DynamicResourceManager(CompiledBaseName, GetType().Assembly, resXBaseName)
+                manager = new DynamicResourceManager(compiledBaseName, GetType().Assembly, resXBaseName)
                 {
                     UseLanguageSettings = true
                 };
@@ -710,7 +705,7 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
         [Test]
         public void DisposeTest()
         {
-            var manager = new DynamicResourceManager(CompiledBaseName, GetType().Assembly, resXBaseName)
+            var manager = new DynamicResourceManager(compiledBaseName, GetType().Assembly, resXBaseName)
             {
                 AutoSave = AutoSaveOptions.None
             };
@@ -719,7 +714,7 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
             AssertThrows<ObjectDisposedException>(() => manager.GetString("TestString"));
             manager.Dispose(); // this will not throw anything
 
-            manager = new DynamicResourceManager(CompiledBaseName, GetType().Assembly, resXBaseName);
+            manager = new DynamicResourceManager(compiledBaseName, GetType().Assembly, resXBaseName);
             manager.Source = ResourceManagerSources.CompiledOnly;
             manager.Dispose();
             AssertThrows<ObjectDisposedException>(() => manager.ReleaseAllResources());
@@ -730,7 +725,7 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
         [Test]
         public void EnsureResourcesGeneratedTest()
         {
-            using var manager = new DynamicResourceManager(CompiledBaseName, GetType().Assembly, resXBaseName)
+            using var manager = new DynamicResourceManager(compiledBaseName, GetType().Assembly, resXBaseName)
             {
                 AutoAppend = AutoAppendOptions.AppendFirstNeutralCulture,
                 Source = ResourceManagerSources.CompiledAndResX
@@ -761,7 +756,7 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
         [Test]
         public void EnsureInvariantEntriesMergedTest()
         {
-            using var manager = new DynamicResourceManager(CompiledBaseName, GetType().Assembly, resXBaseName)
+            using var manager = new DynamicResourceManager(compiledBaseName, GetType().Assembly, resXBaseName)
             {
                 AutoAppend = AutoAppendOptions.AppendFirstNeutralCulture,
                 Source = ResourceManagerSources.CompiledAndResX
@@ -788,7 +783,7 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
         [Test]
         public void IgnoreResXParseErrorsTest()
         {
-            using var manager = new DynamicResourceManager(CompiledBaseName, GetType().Assembly, resXBaseName)
+            using var manager = new DynamicResourceManager(compiledBaseName, GetType().Assembly, resXBaseName)
             {
                 Source = ResourceManagerSources.CompiledAndResX,
                 IgnoreResXParseErrors = false
