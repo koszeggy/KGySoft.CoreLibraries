@@ -54,6 +54,14 @@ namespace System.Threading
 
         #endregion
 
+        #region Properties
+
+#if NET45_OR_GREATER || !NETFRAMEWORK
+        internal bool IsHeldByCurrentThread => Monitor.IsEntered(this);
+#endif
+
+        #endregion
+
         #region Methods
 
         #region Public Methods

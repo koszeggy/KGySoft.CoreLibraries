@@ -1030,6 +1030,42 @@ namespace KGySoft.Reflection
 #endif
         #endregion
 
+        #region Assembly
+
+#if NETCOREAPP3_0_OR_GREATER || NETSTANDARD2_1_OR_GREATER
+        [DynamicDependency("InternalGetSatelliteAssembly", "System.Reflection.RuntimeAssembly", "System.Private.CoreLib")]
+        internal static bool TryInternalGetSatelliteAssembly(this Assembly? mainAssembly, CultureInfo culture, Version? satelliteContractVersion, out Assembly? satelliteAssembly)
+        {
+            Debug.Assert(!RuntimeFeature.IsDynamicCodeSupported, "Expected to be called in AOT mode only");
+            satelliteAssembly = null;
+            Type? runtimeAssembly = Reflector.ResolveType("System.Reflection.RuntimeAssembly");
+            Debug.Assert(runtimeAssembly is not null, "Could nor resolve System.Reflection.RuntimeAssembly");
+            if (runtimeAssembly is null)
+                return false;
+
+            try
+            {
+                MethodAccessor? method = GetMethodByName(runtimeAssembly, "InternalGetSatelliteAssembly");
+                Debug.Assert(method is not null, "RuntimeAssembly.InternalGetSatelliteAssembly was not found");
+                if (method == null)
+                    return false;
+
+                satelliteAssembly = (Assembly?)(((MethodInfo)method.MemberInfo).IsStatic
+                    ? method.Invoke(null, mainAssembly, culture, satelliteContractVersion, false)
+                    : method.Invoke(mainAssembly, culture, satelliteContractVersion, false));
+            }
+            catch (Exception e) when (!e.IsCritical())
+            {
+                Debug.Fail($"Could not call InternalGetSatelliteAssembly. Signature changed? - {e.Message}");
+                return false;
+            }
+
+            return true;
+        }
+#endif
+
+        #endregion
+
         #endregion
 
         #region Members of Any Type

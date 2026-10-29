@@ -155,7 +155,7 @@ namespace KGySoft
         internal static string IListInconsistentComparer => Get("IList_InconsistentComparer");
 
         /// <summary>The stream contains an invalid 7 bit encoded integer.</summary>
-        internal static string Bad7BitInt => Get("Format_Bad7BitInt");
+        internal static string FormatBad7BitInt => Get("Format_Bad7BitInt");
 
         #endregion
 
@@ -469,6 +469,9 @@ namespace KGySoft
         /// The compiled resources must not contain any types other than string, byte array, memory stream or primitive types, whereas other types still can be used from .resx resource files.
         /// Please also note that for embedded byte arrays and memory streams the compiled resources tolerate assembly qualified names only (with no alias), using the mscorlib identity.</summary>
         internal static string ResourcesUnsupportedCompiledResourcesAot => Get("Resources_UnsupportedCompiledResourcesAot");
+
+        /// <summary>The stream of the compiled resources is invalid or corrupted.</summary>
+        internal static string ResourcesCompiledStreamInvalid => Get("Resources_CompiledStreamInvalid");
 
         #endregion
 
@@ -1198,6 +1201,18 @@ namespace KGySoft
 
         /// <summary>In safe mode it is not supported to deserialize file references. Resource name: {0}.</summary>
         internal static string ResourcesFileRefFileNotSupportedSafeMode(string name) => Get("Resources_FileRefFileNotSupportedSafeModeFormat", name);
+
+        /// <summary>Custom resource reader is not supported for compiled resources: {0}.</summary>
+        internal static string ResourcesCustomCompiledReaderNotSupported(string typeName) => Get("Resources_CustomCompiledReaderNotSupportedFormat", typeName);
+
+        /// <summary>Custom resource set type is not supported for compiled resources: {0}.</summary>
+        internal static string ResourcesCustomCompiledSetNotSupported(string typeName) => Get("Resources_CustomCompiledSetNotSupportedFormat", typeName);
+
+        /// <summary>Compiled resource set version '{0}' is not supported.</summary>
+        internal static string ResourcesCompiledSetVersionNotSupported(int version) => Get("Resources_CompiledSetVersionNotSupportedFormat", version);
+        
+        /// <summary>The type of resource '{0}' expected to be {1}, but it was {2}.</summary>
+        internal static string ResourcesTypeMismatch(string name, Type expected, Type actual) => Get("Resources_TypeMismatchFormat", name, expected.GetName(TypeNameKind.LongName), actual.GetName(TypeNameKind.LongName));
 
         #endregion
 

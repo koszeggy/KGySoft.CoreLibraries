@@ -1307,7 +1307,7 @@ namespace KGySoft.Resources
                             || !ctx.TryParents && !ctx.Proxy.FileExists));
             }
 
-            bool TryGetResourceWhileTraverse(ref GetResXResourceSetContext ctx)
+            bool TryGetResourceSetWhileTraverse(ref GetResXResourceSetContext ctx)
             {
                 ctx.FallbackManager = new ResourceFallbackManager(ctx.Culture, neutralResourcesCulture, ctx.TryParents);
                 foreach (CultureInfo currentCultureInfo in ctx.FallbackManager)
@@ -1351,7 +1351,7 @@ namespace KGySoft.Resources
                     }
 
                     Debug.Assert(ctx.FoundProxyCulture == null || ctx.Result != null, "There is a proxy without parent in the hierarchy.");
-                    ctx.Result = GrovelForResourceSet(currentCultureInfo, ctx.Behavior != ResourceSetRetrieval.GetIfAlreadyLoaded, out bool exists);
+                    ctx.Result = ObtainResourceSet(currentCultureInfo, ctx.Behavior != ResourceSetRetrieval.GetIfAlreadyLoaded, out bool exists);
 
                     if (ThrowException && ctx.TryParents && !exists && ctx.Behavior != ResourceSetRetrieval.CreateIfNotExists
                         && Equals(currentCultureInfo, CultureInfo.InvariantCulture))
@@ -1386,7 +1386,7 @@ namespace KGySoft.Resources
             if (TryGetCachedResourceSet(ref context))
                 return Unwrap(context.Result);
 
-            if (TryGetResourceWhileTraverse(ref context))
+            if (TryGetResourceSetWhileTraverse(ref context))
                 return Unwrap(context.Result);
 
             // there is a culture to be added to the cache
@@ -1617,7 +1617,7 @@ namespace KGySoft.Resources
             return Path.Combine(GetResourceDirName(), result.ToString());
         }
 
-        private ResXResourceSet? GrovelForResourceSet(CultureInfo culture, bool loadIfExists, out bool exists)
+        private ResXResourceSet? ObtainResourceSet(CultureInfo culture, bool loadIfExists, out bool exists)
         {
             string? fileName = GetExistingResourceFileName(culture);
             exists = fileName != null;

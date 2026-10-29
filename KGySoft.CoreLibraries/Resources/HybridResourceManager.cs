@@ -32,6 +32,9 @@ using System.Threading;
 using KGySoft.Collections;
 using KGySoft.CoreLibraries;
 using KGySoft.IO;
+#if NETCOREAPP3_0_OR_GREATER || NETSTANDARD2_1_OR_GREATER
+using KGySoft.Reflection;
+#endif
 
 #endregion
 
@@ -224,6 +227,10 @@ namespace KGySoft.Resources
     /// <item><term>Disposal</term>
     /// <description>As <see cref="ResourceSet"/> implementations are disposable objects, <see cref="HybridResourceManager"/> itself implements
     /// the <see cref="IDisposable"/> interface as well.</description></item>
+    /// <item><term>Better AOT mode support</term>
+    /// <description>If a compiled resource set contains non-string entries, the regular <see cref="ResourceManager"/> may throw an exception on opening the resource set,
+    /// even if only string resources are actually accessed. Actually the <see cref="ResourceManager"/> has a very limited support of some non-string resource types, but
+    /// the type names must be specified in a very specific way to avoid the exceptions.</description></item>
     /// </list>
     /// </para>
     /// </example>
@@ -329,6 +336,7 @@ namespace KGySoft.Resources
 
         #region Fields
 
+        private readonly Assembly mainAssembly; // same as base.MainAssembly, but cannot be overwritten by a derived class
         private readonly ResXResourceManager resxResources;
         private readonly CultureInfo neutralResourcesCulture;
 
@@ -342,6 +350,8 @@ namespace KGySoft.Resources
         /// has been found but the resource set was requested last time. In cases there are different this method performs usually better.
         /// </summary>
         private KeyValuePair<string, ResourceSet?> lastUsedResourceSet;
+
+        private Version? satelliteContractVersion;
 
         #endregion
 
@@ -380,6 +390,20 @@ namespace KGySoft.Resources
             get => resxResources.IgnoreResXParseErrors;
             set => resxResources.IgnoreResXParseErrors = value;
         }
+
+        /// <summary>
+        /// Gets or sets whether parse errors in compiled resources should be ignored when attempting to load a compiled resource manifest. If <see langword="true"/>,
+        /// then non-loadable resource sets are considered as missing ones; otherwise, an exception is thrown.
+        /// <br/>Default value: <see langword="true"/>.
+        /// </summary>
+        /// <remarks>
+        /// <para>When this property is <see langword="false"/>, attempting to load a resource set from a satellite assembly may throw an exception even without accessing
+        /// a specific resource. For actual format errors <see cref="BadImageFormatException"/> are thrown, but <see cref="NotSupportedException"/> can also be thrown
+        /// if a resource would use a custom resource reader or resource set type that are not supported by <see cref="HybridResourceManager"/> for security reasons.</para>
+        /// <para>Even when this property is <see langword="true"/>, a <see cref="MissingManifestResourceException"/> might be thrown if neither .resx, not compiled resources
+        /// can be loaded even for the neutral culture, and the <see cref="ThrowException"/> property is also <see langword="true"/>.</para>
+        /// </remarks>
+        public bool IgnoreBinaryParseErrors { get; set; } = true;
 
         /// <summary>
         /// Gets or sets the relative path to .resx resource files.
@@ -531,6 +555,7 @@ namespace KGySoft.Resources
             : base(baseName, assembly)
         {
             // base will set MainAssembly and BaseNameField directly
+            mainAssembly = assembly;
             resxResources = new ResXResourceManager(explicitResXBaseFileName ?? baseName, assembly);
             neutralResourcesCulture = GetNeutralResourcesLanguage(assembly);
         }
@@ -548,6 +573,7 @@ namespace KGySoft.Resources
         {
             // the base ctor will set MainAssembly and BaseNameField by the provided type
             // resx will be searched in dynamicResourcesDir\explicitResxBaseFileName[.Culture].resx
+            mainAssembly = resourceSource.Assembly;
             resxResources = explicitResXBaseFileName == null
                 ? new ResXResourceManager(resourceSource)
                 : new ResXResourceManager(explicitResXBaseFileName, resourceSource.Assembly);
@@ -1260,7 +1286,7 @@ namespace KGySoft.Resources
                 return false;
             }
 
-            bool TryGetResourceWhileTraverse(ref InternalGetResourceSetContext ctx)
+            bool TryGetResourceSetWhileTraverse(ref InternalGetResourceSetContext ctx)
             {
                 ctx.FallbackManager = new ResourceFallbackManager(ctx.Culture, NeutralResourcesCulture, ctx.TryParents);
                 foreach (CultureInfo currentCultureInfo in ctx.FallbackManager)
@@ -1337,17 +1363,19 @@ namespace KGySoft.Resources
 
                     // from assemblies
                     ResourceSet? compiled = null;
-                    if (source != ResourceManagerSources.ResXOnly)
+                    if (source != ResourceManagerSources.ResXOnly && ctx.Behavior != ResourceSetRetrieval.GetIfAlreadyLoaded)
                     {
                         // otherwise, disposed state is checked by ResXResourceSet
                         if (source == ResourceManagerSources.CompiledOnly && resxResources.IsDisposed)
                             Throw.ObjectDisposedException();
                         try
                         {
-                            compiled = base.InternalGetResourceSet(currentCultureInfo, ctx.Behavior != ResourceSetRetrieval.GetIfAlreadyLoaded, false);
+                            //compiled = base.InternalGetResourceSet(currentCultureInfo, ctx.Behavior != ResourceSetRetrieval.GetIfAlreadyLoaded, false);
+                            compiled = GetCompiledResourceSet(currentCultureInfo);
                         }
                         catch (FileNotFoundException) when (!RuntimeFeature.IsDynamicCodeSupported)
                         {
+#warning remove this, no longer occurs
                             Throw.PlatformNotSupportedException(Res.ResourcesUnsupportedCompiledResourcesAot);
                         }
                     }
@@ -1360,7 +1388,7 @@ namespace KGySoft.Resources
                         // single result - no merge is needed, unless expando is forced and context.Result is compiled
                         if (resx == null || compiled == null)
                         {
-                            ctx.Result = resx ?? compiled;
+                            ctx.Result = (ResourceSet?)resx ?? compiled;
 
                             if (!ctx.ForceExpandoResult)
                                 break;
@@ -1410,8 +1438,14 @@ namespace KGySoft.Resources
                 {
                     try
                     {
-                        resxResources.GetResXResourceSet(CultureInfo.InvariantCulture, ResourceSetRetrieval.GetIfAlreadyLoaded, true);
-                        base.InternalGetResourceSet(CultureInfo.InvariantCulture, false, true);
+                        if (source != ResourceManagerSources.CompiledOnly)
+                            resxResources.GetResXResourceSet(CultureInfo.InvariantCulture, ResourceSetRetrieval.GetIfAlreadyLoaded, true);
+                        if (source != ResourceManagerSources.ResXOnly)
+                        {
+                            //base.InternalGetResourceSet(CultureInfo.InvariantCulture, false, true);
+                            raiseException = GetCompiledResourceSet(CultureInfo.InvariantCulture) == null;
+                        }
+
                     }
                     catch (MissingManifestResourceException)
                     {
@@ -1424,13 +1458,13 @@ namespace KGySoft.Resources
                     switch (source)
                     {
                         case ResourceManagerSources.CompiledOnly:
-                            Throw.MissingManifestResourceException(Res.ResourcesNeutralResourceNotFoundCompiled(BaseName, MainAssembly?.Location));
+                            Throw.MissingManifestResourceException(Res.ResourcesNeutralResourceNotFoundCompiled(BaseName, mainAssembly.Location));
                             break;
                         case ResourceManagerSources.ResXOnly:
                             Throw.MissingManifestResourceException(Res.ResourcesNeutralResourceFileNotFoundResX(resxResources.ResourceFileName));
                             break;
                         default:
-                            Throw.MissingManifestResourceException(Res.ResourcesNeutralResourceNotFoundHybrid(BaseName, MainAssembly?.Location, resxResources.ResourceFileName));
+                            Throw.MissingManifestResourceException(Res.ResourcesNeutralResourceNotFoundHybrid(BaseName, mainAssembly.Location, resxResources.ResourceFileName));
                             break;
                     }
                 }
@@ -1448,7 +1482,7 @@ namespace KGySoft.Resources
             if (TryGetCachedResourceSet(ref context))
                 return context.Result;
 
-            if (TryGetResourceWhileTraverse(ref context))
+            if (TryGetResourceSetWhileTraverse(ref context))
                 return context.Result;
 
             // The code above never throws MissingManifest exception because the wrapped managers are always called with tryParents = false.
@@ -1588,6 +1622,108 @@ namespace KGySoft.Resources
                 // update the cache with the most recent ResourceSet
                 lastUsedResourceSet = new KeyValuePair<string, ResourceSet?>(culture.Name, rs);
                 return rs;
+            }
+        }
+
+        private CompiledResourceSet? GetCompiledResourceSet(CultureInfo culture)
+        {
+            #region Local Methods
+
+            Assembly? GetSatelliteAssembly()
+            {
+                satelliteContractVersion ??= GetSatelliteContractVersion(mainAssembly);
+                try
+                {
+                    // Trying to prevent FileNotFoundException if we can check if the satellite dll exists
+                    if (!Equals(culture, CultureInfo.InvariantCulture)
+#if NETFRAMEWORK || NETSTANDARD2_0
+                        && !EnvironmentHelper.IsPartiallyTrustedDomain // File.Exists requires FileIOPermission
+#endif
+                        && mainAssembly.Location is { Length: > 0 } location // Location can be empty for a dynamic assembly or in AOT mode
+#if NET35
+                        && !File.Exists(Path.Combine(Path.Combine(Path.GetDirectoryName(location)!, culture.Name), $"{mainAssembly.GetName().Name}.resources.dll")))
+#else
+                        && !File.Exists(Path.Combine(Path.GetDirectoryName(location)!, culture.Name, $"{mainAssembly.GetName().Name}.resources.dll")))
+#endif
+                    {
+                        return null;
+                    }
+
+#if NETCOREAPP3_0_OR_GREATER || NETSTANDARD2_1_OR_GREATER
+                    if (!RuntimeFeature.IsDynamicCodeSupported && mainAssembly.TryInternalGetSatelliteAssembly(culture, satelliteContractVersion, out Assembly? assembly))
+                        return assembly;
+#endif
+
+                    return mainAssembly.GetSatelliteAssembly(culture, satelliteContractVersion);
+                }
+                catch (IOException)
+                {
+                }
+                catch (BadImageFormatException)
+                {
+                }
+
+                return null;
+            }
+
+            static Stream? GetStreamCaseInsensitive(Assembly satellite, string name)
+            {
+#warning TODO: cache
+                // TODO: This is called repeatedly even with right casing if the resource does not exist in a satellite assembly.
+                // The original code had this method with no cache either.
+                // We could have a string-string? dictionary (name is unique for each culture), or just a string? actualBaseName field with the right casing, so GetResourceFileName could use actualBaseName ?? BaseName
+                string? exactName = null;
+                foreach (string existingName in satellite.GetManifestResourceNames())
+                {
+                    if (String.Equals(existingName, name, StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (exactName == null)
+                            exactName = existingName;
+                        else // no exact match, but multiple case-insensitive matches
+                            return null; // the caller still can throw a MissingManifestResourceException
+                    }
+                }
+
+                if (exactName == null)
+                    return null;
+                return satellite.GetManifestResourceStream(exactName);
+            }
+
+            #endregion
+
+            Assembly? asm = Equals(culture, CultureInfo.InvariantCulture) && FallbackLocation == UltimateResourceFallbackLocation.MainAssembly
+                ? mainAssembly
+                : GetSatelliteAssembly();
+
+            if (asm is null)
+                return null;
+
+            string resName = GetResourceFileName(culture);
+
+            // If AppDomain.CurrentDomain.AssemblyLoad is handled, the resource might already be loaded due to GetSatelliteAssembly, so handling possible race condition.
+            // Returning compiled resource only, it will be combined in the caller if needed, and then a final race condition will be checked.
+            lock (SyncRoot)
+            {
+                if (resourceSets?.TryGetValue(culture.Name, out ResourceSet? rs) == true
+                    && ((rs as ProxyResourceSet)?.WrappedResourceSet ?? rs) is CompiledResourceSet compiledResourceSet)
+                {
+                    return compiledResourceSet;
+                }
+            }
+
+            try
+            {
+                Stream? stream = asm.GetManifestResourceStream(resName) ?? GetStreamCaseInsensitive(asm, resName);
+                if (stream == null)
+                    return null;
+                return CompiledResourceSet.Create(stream);
+            }
+            catch (Exception e) when (!e.IsCritical())
+            {
+                // it still can throw MissingManifestResourceException from the caller
+                if (IgnoreBinaryParseErrors)
+                    return null;
+                throw;
             }
         }
 

@@ -34,7 +34,7 @@ namespace KGySoft.CoreLibraries
             {
                 // Check for a corrupted stream. Max 4 * 7 bits are valid
                 if (shift == 35)
-                    Throw.FormatException(Res.Bad7BitInt);
+                    Throw.FormatException(Res.FormatBad7BitInt);
 
                 b = br.ReadByte();
 
@@ -54,7 +54,7 @@ namespace KGySoft.CoreLibraries
             {
                 // Check for a corrupted stream. Max 9 * 7 bits are valid
                 if (shift == 70)
-                    Throw.FormatException(Res.Bad7BitInt);
+                    Throw.FormatException(Res.FormatBad7BitInt);
 
                 b = br.ReadByte();
 
