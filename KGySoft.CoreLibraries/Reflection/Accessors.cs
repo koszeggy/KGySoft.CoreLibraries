@@ -1034,12 +1034,26 @@ namespace KGySoft.Reflection
 
 #if NETCOREAPP3_0_OR_GREATER || NETSTANDARD2_1_OR_GREATER
         [DynamicDependency("InternalGetSatelliteAssembly", "System.Reflection.RuntimeAssembly", "System.Private.CoreLib")]
-        internal static bool TryInternalGetSatelliteAssembly(this Assembly? mainAssembly, CultureInfo culture, Version? satelliteContractVersion, out Assembly? satelliteAssembly)
+        internal static bool TryInternalGetSatelliteAssembly(this Assembly mainAssembly, CultureInfo culture, Version? satelliteContractVersion, out Assembly? satelliteAssembly)
         {
+#if NET10_0_OR_GREATER
+            [UnsafeAccessor(UnsafeAccessorKind.StaticMethod, Name = "InternalGetSatelliteAssembly")]
+            static extern Assembly? InternalGetSatelliteAssembly([UnsafeAccessorType("System.Reflection.RuntimeAssembly, System.Private.CoreLib")]object? target,
+                Assembly mainAssembly, CultureInfo culture, Version? satelliteContractVersion, bool throwOnFileNotFound);
+#endif
+
             Debug.Assert(!RuntimeFeature.IsDynamicCodeSupported, "Expected to be called in AOT mode only");
             satelliteAssembly = null;
+
+#if NET10_0_OR_GREATER
+            try
+            {
+                // Normally we would not bother with [UnsafeAccessor], but here we are in AOT mode, in which case reflection is especially slow.
+                satelliteAssembly = InternalGetSatelliteAssembly(null, mainAssembly, culture, satelliteContractVersion, false);
+            }
+#else
             Type? runtimeAssembly = Reflector.ResolveType("System.Reflection.RuntimeAssembly");
-            Debug.Assert(runtimeAssembly is not null, "Could nor resolve System.Reflection.RuntimeAssembly");
+            Debug.Assert(runtimeAssembly is not null, "Could not resolve System.Reflection.RuntimeAssembly");
             if (runtimeAssembly is null)
                 return false;
 
@@ -1054,6 +1068,7 @@ namespace KGySoft.Reflection
                     ? method.Invoke(null, mainAssembly, culture, satelliteContractVersion, false)
                     : method.Invoke(mainAssembly, culture, satelliteContractVersion, false));
             }
+#endif
             catch (Exception e) when (!e.IsCritical())
             {
                 Debug.Fail($"Could not call InternalGetSatelliteAssembly. Signature changed? - {e.Message}");
