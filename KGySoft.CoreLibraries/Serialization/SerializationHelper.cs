@@ -31,6 +31,9 @@ using System.Collections;
 using System.Globalization;
 using System.Linq;
 using System.Reflection;
+#if (NETCOREAPP3_0_OR_GREATER || NETSTANDARD2_1_OR_GREATER) && !NET7_0_OR_GREATER
+using System.Runtime.CompilerServices;
+#endif
 
 using KGySoft.Collections;
 using KGySoft.CoreLibraries;

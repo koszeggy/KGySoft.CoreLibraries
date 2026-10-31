@@ -1143,10 +1143,17 @@ namespace KGySoft
         /// <summary>Unsupported mime type "{0}" at line {1}, position {2}.</summary>
         internal static string ResourcesMimeTypeNotSupported(string mimeType, int line, int pos) => Get("Resources_MimeTypeNotSupportedFormat", mimeType, line, pos);
 
-        /// <summary>When targeting .NET 8 or later, resources serialized by BinaryFormatter (mime type "{0}") are no longer supported. Line {1}, position {2}.</summary>
-        internal static string ResourcesBinaryFormatterNotSupported(string mimeType, int line, int pos) => Get("Resources_BinaryFormatterNotSupportedFormat", mimeType, line, pos);
+        /// <summary>Resource '{0}' was serialized by BinaryFormatter, which has been removed from the core .NET libraries in .NET 9.0.
+        /// To be able to deserialize this resource in .NET 9.0 and above, you need to reference the System.Runtime.Serialization.Formatters package in your project,
+        /// and enable the System.Runtime.Serialization.EnableUnsafeBinaryFormatterSerialization app context switch. Deserialization of this resource will still not be supported in safe mode.</summary>
+        internal static string ResourcesBinaryFormatterRemoved(string name) => Get("Resources_BinaryFormatterRemovedFormat", name);
 
-        /// <summary>In safe mode it is not allowed to deserialize resource "{0}" because it was serialized by BinaryFormatter. Line {1}, position {2}.</summary>
+        /// <summary>Resource '{0}' was serialized by BinaryFormatter, which is disabled by default in .NET 8.0 and above.
+        /// To be able to deserialize this resource in .NET 8.0 and above, you need to enable the System.Runtime.Serialization.EnableUnsafeBinaryFormatterSerialization app context switch.    
+        /// Deserialization of this resource will still not be supported in safe mode.</summary>
+        internal static string ResourcesBinaryFormatterDisabled(string name) => Get("Resources_BinaryFormatterDisabledFormat", name);
+
+        /// <summary>In safe mode it is not allowed to deserialize resource "{0}", because it was serialized by BinaryFormatter. Line {1}, position {2}.</summary>
         internal static string ResourcesBinaryFormatterSafeModeNotSupported(string name, int line, int pos) => Get("Resources_BinaryFormatterSafeModeNotSupportedFormat", name, line, pos);
 
         /// <summary>Unsupported ResX reader "{0}" at line {1}, position {2}.</summary>
@@ -1196,8 +1203,16 @@ namespace KGySoft
         /// <summary>File in ResX file reference cannot be found: {0}. Is base path set correctly?</summary>
         internal static string ResourcesFileRefFileNotFound(string path) => Get("Resources_FileRefFileNotFoundFormat", path);
 
-        /// <summary>Saving a resource of type "{0}" is not supported in compatible format because BinaryFormatter is not supported in .NET 8 and above. Either apply the TypeConverterAttribute for type "{0}" that can convert to and from byte array or string, or disable compatible format.</summary>
-        internal static string ResourcesCompatibleFormatNotSupported(Type type) => Get("Resources_CompatibleFormatNotSupportedFormat", type.GetName(TypeNameKind.LongName));
+        /// <summary>Could not save a resource of type "{0}" in compatible format, because BinaryFormatter has been removed from the core .NET libraries in .NET 9.0.
+        /// Either apply the TypeConverterAttribute for type "{0}" that can convert to and from byte array or string, or disable compatible format.
+        /// If you still want to save the resource in compatible format with BinaryFormatter in .NET 9.0 or above, you need to reference the System.Runtime.Serialization.Formatters package in your project,
+        /// and enable the System.Runtime.Serialization.EnableUnsafeBinaryFormatterSerialization app context switch. Deserialization of this resource will not work in safe mode.</summary>
+        internal static string ResourcesCompatibleFormatBinaryFormatterRemoved(Type type) => Get("Resources_CompatibleFormatBinaryFormatterRemovedFormat", type.GetName(TypeNameKind.LongName));
+
+        /// <summary>Could not save a resource of type "{0}" in compatible format, because BinaryFormatter is disabled by default in .NET 8.0 and above.
+        /// If you still want to save the resource in compatible format with BinaryFormatter in .NET 8.0 or above,
+        /// you need to enable the System.Runtime.Serialization.EnableUnsafeBinaryFormatterSerialization app context switch. Deserialization of this resource will not work in safe mode.</summary>
+        internal static string ResourcesCompatibleFormatBinaryFormatterDisabled(Type type) => Get("Resources_CompatibleFormatBinaryFormatterDisabledFormat", type.GetName(TypeNameKind.LongName));
 
         /// <summary>In safe mode it is not supported to deserialize file references. Resource name: {0}.</summary>
         internal static string ResourcesFileRefFileNotSupportedSafeMode(string name) => Get("Resources_FileRefFileNotSupportedSafeModeFormat", name);

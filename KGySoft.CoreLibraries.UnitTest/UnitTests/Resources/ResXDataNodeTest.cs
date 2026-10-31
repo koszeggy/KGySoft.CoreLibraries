@@ -158,8 +158,6 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
         {
 #if NET35
             Assert.Inconclusive("In .NET 3.5 cannot create the hacked payload in compatible format because SerializationBinder.BindToName method is not supported");
-#elif NET8_0_OR_GREATER
-            Assert.Inconclusive("Cannot test compatible format in .NET 8.0 and above because BinaryFormatter is no longer supported");
 #endif
             const string asmName = "DangerousAssembly, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null";
             const string typeName = "MyNamespace.DangerousType";
@@ -237,11 +235,9 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
             // Trying to convert the clone to a compatible-format: deserialization occurs without an expected type so safe mode should fail here to prevent a security hole
             AssertThrows<SerializationException>(() => clone.GetDataNodeInfo(null, true), "System.ConsoleColor");
 
-#if !NET8_0_OR_GREATER
             // but it works in non-safe mode (when BinaryFormatter is available)
             DataNodeInfo nodeInfoCompatible = clone.GetDataNodeInfo(null, true, false);
             Assert.IsTrue(nodeInfoCompatible.CompatibleFormat);
-#endif
         }
 
         #endregion

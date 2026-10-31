@@ -125,8 +125,8 @@ namespace KGySoft
         [MethodImpl(MethodImplOptions.NoInlining)][ContractAnnotation("=> halt")][DoesNotReturn]internal static T SerializationException<T>(string message, Exception? inner = null) => throw CreateSerializationException(message, inner);
         [MethodImpl(MethodImplOptions.NoInlining)][ContractAnnotation("=> halt")][DoesNotReturn]internal static void SerializationException(string message, Exception inner) => throw CreateSerializationException(message, inner);
 
-        [MethodImpl(MethodImplOptions.NoInlining)][ContractAnnotation("=> halt")][DoesNotReturn]internal static void PlatformNotSupportedException(string message) => throw CreatePlatformNotSupportedException(message);
-        [MethodImpl(MethodImplOptions.NoInlining)][ContractAnnotation("=> halt")][DoesNotReturn]internal static T PlatformNotSupportedException<T>(string message) => throw CreatePlatformNotSupportedException(message);
+        [MethodImpl(MethodImplOptions.NoInlining)][ContractAnnotation("=> halt")][DoesNotReturn]internal static void PlatformNotSupportedException(string message, Exception? inner = null) => throw CreatePlatformNotSupportedException(message, inner);
+        [MethodImpl(MethodImplOptions.NoInlining)][ContractAnnotation("=> halt")][DoesNotReturn]internal static T PlatformNotSupportedException<T>(string message, Exception? inner = null) => throw CreatePlatformNotSupportedException(message, inner);
 
         [MethodImpl(MethodImplOptions.NoInlining)][ContractAnnotation("=> halt")][DoesNotReturn]internal static void OperationCanceledException() => throw new OperationCanceledException(Res.OperationCanceled);
 
@@ -154,7 +154,7 @@ namespace KGySoft
         private static Exception CreateReflectionException(string message, Exception? inner = null) => new ReflectionException(message, inner);
         private static Exception CreateTypeLoadException(string message, Exception? inner = null) => new TypeLoadException(message, inner);
         private static Exception CreateSerializationException(string message, Exception? inner = null) => new SerializationException(message, inner);
-        private static Exception CreatePlatformNotSupportedException(string message) => new PlatformNotSupportedException(message);
+        private static Exception CreatePlatformNotSupportedException(string message, Exception? inner = null) => new PlatformNotSupportedException(message, inner);
         private static Exception CreateFormatException(string message) => new FormatException(message);
         private static Exception CreateBadImageFormatException(string message, Exception? inner = null) => new BadImageFormatException(message, inner);
 

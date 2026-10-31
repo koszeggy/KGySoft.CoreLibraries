@@ -19,9 +19,7 @@ using System;
 using System.Collections;
 using System.Diagnostics.CodeAnalysis;
 using System.Drawing;
-#if !(NETCOREAPP2_0 || NETCOREAPP2_1) && WINDOWS && !AOT
 using System.Drawing.Imaging;
-#endif
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -366,9 +364,7 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
         /// This method indirectly tests that ResX reader supports the different types of encodings/object links/etc.
         /// </summary>
         [Test]
-#if !(NETCOREAPP2_0 || NETCOREAPP2_1) && WINDOWS
         [DynamicDependency(DynamicallyAccessedMemberTypes.PublicConstructors, typeof(Bitmap))]
-#endif
         public void FormatsTest()
         {
             ResourceManager refManager = CreateResourceManager("KGySoft.CoreLibraries.Resources.TestResourceResX");
@@ -393,24 +389,20 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
             reference = refManager.GetString("TestTextFile");
             Assert.AreEqual(reference, check);
 
-#if !(NETCOREAPP2_0 || NETCOREAPP2_1) && WINDOWS && !AOT // .NET Core 2.x: System.NotSupportedException : Cannot read resources that depend on serialization.
-            if (!EnvironmentHelper.IsMono)
-            {
-                // icon bmp by reference
-                Console.WriteLine("TestIconBitmap");
-                check = manager.GetObject("TestIconBitmap");
-                Assert.IsInstanceOf<Bitmap>(check);
-                Assert.AreEqual(ImageFormat.Icon, ((Bitmap)check)!.RawFormat);
-
-                reference = refManager.GetObject("TestIconBitmap");
-                Assert.IsInstanceOf<Bitmap>(reference);
+            // icon bmp by reference // System manager .NET Core 2.x: System.NotSupportedException : Cannot read resources that depend on serialization.
+            Console.WriteLine("TestIconBitmap");
+            check = manager.GetObject("TestIconBitmap");
+            Assert.IsInstanceOf<Bitmap>(check);
+            Assert.AreEqual(ImageFormat.Icon, ((Bitmap)check)!.RawFormat);
+#if !(NETCOREAPP2_0 || NETCOREAPP2_1) // SerializationException : Type "System.Drawing.Bitmap" does not have a special constructor to deserialize it as ISerializable.
+            reference = refManager.GetObject("TestIconBitmap");
+            Assert.IsInstanceOf<Bitmap>(reference);
 #if NETFRAMEWORK // system manager retrieves it as a png, while resx manager preserves its icon raw format
-                Assert.AreEqual(ImageFormat.Png, ((Bitmap)reference).RawFormat);
+            Assert.AreEqual(ImageFormat.Png, ((Bitmap)reference).RawFormat);
 #else
-                Assert.AreEqual(ImageFormat.Icon, ((Bitmap)reference).RawFormat);
+            Assert.AreEqual(ImageFormat.Icon, ((Bitmap)reference).RawFormat);
 #endif 
-                AssertDeepEquals((Bitmap)reference, (Bitmap)check);
-            }
+            AssertDeepEquals((Bitmap)reference, (Bitmap)check);
 #endif
 
             // byte array by reference
@@ -420,34 +412,30 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
             reference = refManager.GetObject("TestBinFile");
             AssertDeepEquals(reference, check);
 
-            // stream by reference
+            // stream by reference // System manager .NET Core 3.0: Constructor on type 'System.IO.MemoryStream' not found.
             Console.WriteLine("TestSound");
             check = manager.GetObject("TestSound");
             Assert.IsInstanceOf<MemoryStream>(check);
-#if !NETCOREAPP3_0 // .NET Core 3.0 bug: Constructor on type 'System.IO.MemoryStream' not found.
             reference = refManager.GetObject("TestSound");
             AssertItemsEqual(((MemoryStream)reference).ToArray(), ((MemoryStream)check).ToArray());
-#endif
 
-            // point embedded by type converter
+            // point embedded by type converter // System manager .NET Core 2.x: System.NotSupportedException : Cannot read resources that depend on serialization.
             Console.WriteLine("TestPoint");
             check = manager.GetObject("TestPoint");
             Assert.IsInstanceOf<Point>(check);
-#if !(NETCOREAPP2_0 || NETCOREAPP2_1) && WINDOWS && !AOT // .NET Core 2.x: System.NotSupportedException : Cannot read resources that depend on serialization.
             reference = refManager.GetObject("TestPoint");
             Assert.AreEqual(reference, check);
-#endif
 
-            // bmp embedded as bytearray.base64 (created by a ctor from stream): they are visually equal, however different DPIs are stored
+            // bmp embedded as bytearray.base64 (created by a ctor from stream): they are visually equal, however different DPIs are stored // System manager .NET Core 2.x: System.NotSupportedException : Cannot read resources that depend on serialization.
             Console.WriteLine("TestImageEmbedded");
             check = manager.GetObject("TestImageEmbedded");
             Assert.IsInstanceOf<Bitmap>(check);
-#if !(NETCOREAPP2_0 || NETCOREAPP2_1) && WINDOWS && !AOT // .NET Core 2.x: System.NotSupportedException : Cannot read resources that depend on serialization; AOT: FileNotFoundException: Could not resolve assembly 'System.Reflection.Metadata.AssemblyNameInfo'
+#if !(NETCOREAPP2_0 || NETCOREAPP2_1) // SerializationException : Type "System.Drawing.Bitmap" does not have a special constructor to deserialize it as ISerializable.
             reference = refManager.GetObject("TestImageEmbedded");
             AssertDeepEquals((Bitmap)reference, (Bitmap)check);
 #endif
 
-#if NETFRAMEWORK && WINDOWS
+#if NETFRAMEWORK && WINDOWS // NotSupportedException : Could not resolve type name "System.Windows.Forms.ImageListStreamer, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089"
             // any object embedded as binary.base64 (created by BinaryFormatter)
             Console.WriteLine("TestObjectEmbedded");
             reference = refManager.GetObject("TestObjectEmbedded"); // WinForms type
@@ -461,32 +449,26 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
             }
 #endif
 
-#if !NETCOREAPP // Type 'System.IO.MemoryStream' in Assembly 'System.Private.CoreLib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e' is not marked as serializable.
-            // stream embedded as binary.base64 (created by BinaryFormatter)
+            // stream embedded as binary.base64 (created by BinaryFormatter) // System Manager .NET Core 3.0+: Type 'System.IO.MemoryStream' in Assembly 'System.Private.CoreLib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e' is not marked as serializable.
             Console.WriteLine("TestSoundEmbedded");
             reference = refManager.GetObject("TestSoundEmbedded");
             check = manager.GetObject("TestSoundEmbedded");
             Assert.IsInstanceOf<MemoryStream>(reference);
-            AssertItemsEqual(((MemoryStream)reference).ToArray(), ((MemoryStream)check).ToArray()); 
-#endif
+            AssertItemsEqual(((MemoryStream)reference).ToArray(), ((MemoryStream)check).ToArray());
 
-            // color embedded by type converter without <value> element
+            // color embedded by type converter without <value> element // System manager .NET Core 2.x: System.NotSupportedException : Cannot read resources that depend on serialization.
             Console.WriteLine("TestColorWithoutValue");
             check = manager.GetObject("TestColorWithoutValue");
             Assert.IsInstanceOf<Color>(check);
-#if !(NETCOREAPP2_0 || NETCOREAPP2_1) && WINDOWS && !AOT // .NET Core 2.x: System.NotSupportedException : Cannot read resources that depend on serialization; AOT: FileNotFoundException: Could not resolve assembly 'System.Reflection.Metadata.AssemblyNameInfo'
             reference = refManager.GetObject("TestColorWithoutValue");
             Assert.AreEqual(reference, check);
-#endif
 
-            // color embedded by type converter with <value> element
+            // color embedded by type converter with <value> element // System manager .NET Core 2.x: System.NotSupportedException : Cannot read resources that depend on serialization.
             Console.WriteLine("TestColorData");
             check = manager.GetObject("TestColorData");
             Assert.IsInstanceOf<Color>(check);
-#if !(NETCOREAPP2_0 || NETCOREAPP2_1) && WINDOWS && !AOT // .NET Core 2.x: System.NotSupportedException : Cannot read resources that depend on serialization; AOT: FileNotFoundException: Could not resolve assembly 'System.Reflection.Metadata.AssemblyNameInfo'
             reference = refManager.GetObject("TestColorData");
             Assert.AreEqual(reference, check);
-#endif
         }
 
         [Test]
@@ -698,15 +680,19 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
 
         private ResourceManager CreateResourceManager(string name, [CanBeNull]CultureInfo neutralLang = null)
         {
-            // NOTE: ResourceManager would throw exceptions in AOT mode, so using our HRM in CompiledOnly mode as a reference instead
-            var result = IsAot
-                ? new HybridResourceManager(name, GetType().Assembly) { Source = ResourceManagerSources.CompiledOnly }
-                : new ResourceManager(name, GetType().Assembly);
+            // NOTE: ResourceManager would throw exceptions in AOT mode or BinaryFormatter-serialized MemoryStream, so using our HRM in CompiledOnly mode as a reference instead
+#if NETCOREAPP
+            var result = new HybridResourceManager(name, GetType().Assembly) { Source = ResourceManagerSources.CompiledOnly };
+#else
+            var result = new ResourceManager(name, GetType().Assembly);
+#endif
+
             if (neutralLang != null)
             {
                 Reflector.SetField(result, "_neutralResourcesCulture", neutralLang);
-                if (result is HybridResourceManager)
-                    Reflector.SetField(result, "neutralResourcesCulture", neutralLang);
+#if NETCOREAPP
+                Reflector.SetField(result, "neutralResourcesCulture", neutralLang);
+#endif
             }
 
             return result;

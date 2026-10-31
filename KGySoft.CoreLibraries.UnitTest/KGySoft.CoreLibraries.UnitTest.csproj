@@ -120,6 +120,11 @@
     <PackageReference Condition="'$(IsWindows)'=='true'" Include="System.Drawing.Common" Version="5.0.3" />
   </ItemGroup>
 
+  <!-- System.Runtime.Serialization.Formatters. To test compatibility, security and size differences between System and KGySoft binary serialization in .NET 9+ -->
+  <ItemGroup Condition="$([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net9.0'))">
+    <PackageReference Include="System.Runtime.Serialization.Formatters" Version="10.0.14" />
+  </ItemGroup>
+
   <!--Deployed resources-->
   <ItemGroup>
     <EmbeddedResource Update="Resources\TestResourceResX.en-US.resx">

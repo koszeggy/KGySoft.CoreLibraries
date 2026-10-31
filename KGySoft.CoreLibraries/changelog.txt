@@ -85,6 +85,9 @@
     that a natively not supported type can be converted to a string, and since GetString methods are supposed to
     work without requiring unreferenced or dynamic code, they may just return the ToString of the underlying value
     if the raw XML value is not available.
+  + GetObjectMethods: When SafeMode is false, supporting BinaryFormatter-serialized resources even in .NET 8.0 and
+    above. By default, it still throws an exception, but the error message tells how to enable the deserialization
+    of such resources.
 + ResXDataNode class:
   + New constructor overload
   + Supporting the NFloat type natively in non-compatible mode (.NET 6.0 and above)

@@ -44,9 +44,11 @@ using KGySoft.Serialization.Binary;
 
 #region Suppressions
 
-#if NET5_0 || NET6_0 || NET7_0
-#pragma warning disable SYSLIB0011 // Type or member is obsolete - this class uses IFormatter implementations for compatibility reasons
-#pragma warning disable CS0618 // Use of obsolete symbol - as above  
+#if NET5_0_OR_GREATER
+#pragma warning disable SYSLIB0011 // Type is obsolete - supporting BinaryFormatter-serialized resources for compatibility reasons in non-safe mode
+#endif
+#if NET8_0_OR_GREATER
+#pragma warning disable SYSLIB0050 // Member is obsolete - Type.IsSerializable
 #endif
 #if !NETCOREAPP3_0_OR_GREATER
 #pragma warning disable CS8604 // Possible null reference argument.
@@ -1375,7 +1377,59 @@ namespace KGySoft.Resources
         {
             #region Local Methods
 
-#if NETSTANDARD || (NETCOREAPP3_0_OR_GREATER && !NET8_0_OR_GREATER)
+#if NET5_0_OR_GREATER
+            [SuppressMessage("Security", "CS0618:Type or member is obsolete", Justification = "To provide compatible format, the result is not supported in safe mode")]
+#endif
+            void SerializeByBinaryFormatter(Type type)
+            {
+                var binaryFormatter = new BinaryFormatter();
+                if (typeNameConverter != null)
+                    binaryFormatter.Binder = new ResXSerializationBinder(typeNameConverter, true);
+
+                using (var ms = new MemoryStream())
+                {
+                    // When serializing, we allow unsafe handling. On deserialization safe mode can be specified.
+                    CustomSerializerSurrogateSelector? surrogate = null;
+                    if (!type.IsSerializable)
+                    {
+                        surrogate = new CustomSerializerSurrogateSelector();
+                        binaryFormatter.SurrogateSelector = surrogate;
+#if NETCOREAPP3_0_OR_GREATER || NETSTANDARD
+                        // Special handling for MemoryStream. See SurrogateSelectorGettingFieldMemoryStream for details.
+                        if (type == typeof(MemoryStream))
+                            surrogate.GettingField += SurrogateSelectorGettingFieldMemoryStream;
+#endif
+                    }
+
+                    try
+                    {
+                        binaryFormatter.Serialize(ms, cachedValue);
+                    }
+#if NET9_0_OR_GREATER
+                    catch (PlatformNotSupportedException e)
+                    {
+                        Throw.PlatformNotSupportedException(Res.ResourcesCompatibleFormatBinaryFormatterRemoved(type), e);
+                    }
+#endif
+#if NET8_0_OR_GREATER
+                    catch (NotSupportedException e)
+                    {
+                        Throw.NotSupportedException(Res.ResourcesCompatibleFormatBinaryFormatterDisabled(type), e);
+                    }
+#endif
+                    finally
+                    {
+                        surrogate?.Dispose();
+                    }
+
+                    nodeInfo.ValueData = ResXCommon.ToBase64(ms.ToArray());
+                }
+
+                nodeInfo.MimeType = ResXCommon.DefaultSerializedObjectMimeType;
+                nodeInfo.CompatibleFormat = true;
+            }
+
+#if NETSTANDARD || NETCOREAPP3_0_OR_GREATER
             static void SurrogateSelectorGettingFieldMemoryStream(object? sender, GettingFieldEventArgs e)
             {
                 // Special handling for non-derived MemoryStream in compatible format by BinaryFormatter, which used to be serializable so we must provide compatibility for it,
@@ -1472,39 +1526,11 @@ namespace KGySoft.Resources
             nodeInfo!.TypeName = null;
             nodeInfo.AssemblyAliasValue = null;
 
-            // 7.) to byte[] by system BinaryFormatter
+            // 7.) to byte[] by system BinaryFormatter - NOTE: it cannot be deserialized in safe mode
             if (compatibleFormat)
             {
-#if NET8_0_OR_GREATER
-                Throw.NotSupportedException(Res.ResourcesCompatibleFormatNotSupported(type));
-#else
-                var binaryFormatter = new BinaryFormatter();
-                if (typeNameConverter != null)
-                    binaryFormatter.Binder = new ResXSerializationBinder(typeNameConverter, true);
-
-                using (var ms = new MemoryStream())
-                {
-                    // When serializing, we allow unsafe handling. On deserialization safe mode can be specified.
-                    // Known regression: AnyObjectSerializerWrapper used to be support non-zero based, non-primitive arrays in compatible mode
-                    if (!type.IsSerializable)
-                    {
-                        var surrogate = new CustomSerializerSurrogateSelector();
-                        binaryFormatter.SurrogateSelector = surrogate;
-#if NETCOREAPP3_0_OR_GREATER || NETSTANDARD
-                        // Special handling for MemoryStream. See SurrogateSelectorGettingFieldMemoryStream for details.
-                        if (type == typeof(MemoryStream))
-                            surrogate.GettingField += SurrogateSelectorGettingFieldMemoryStream;
-#endif
-                    }
-
-                    binaryFormatter.Serialize(ms, cachedValue);
-                    nodeInfo.ValueData = ResXCommon.ToBase64(ms.ToArray());
-                }
-
-                nodeInfo.MimeType = ResXCommon.DefaultSerializedObjectMimeType;
-                nodeInfo.CompatibleFormat = true;
+                SerializeByBinaryFormatter(type);
                 return;
-#endif
             }
 
             // 8.) to byte[] by KGySoft BinarySerializationFormatter
@@ -1689,37 +1715,50 @@ namespace KGySoft.Resources
         {
             #region Local Methods to reduce complexity
 
-#if !NET8_0_OR_GREATER
-            static object? DeserializeByBinaryFormatter(DataNodeInfo dataNodeInfo, ITypeResolutionService? typeResolver, bool safeMode)
+#if NET5_0_OR_GREATER
+            [SuppressMessage("Security", "CS0618:Type or member is obsolete", Justification = "To provide compatibility format, not executed in safe mode")]
+#endif
+            static object? DeserializeByBinaryFormatter(DataNodeInfo dataNodeInfo, ITypeResolutionService? typeResolver)
             {
                 byte[] serializedData = FromBase64WrappedString(dataNodeInfo.ValueData ?? String.Empty);
-                using var surrogate = new CustomSerializerSurrogateSelector { IgnoreNonExistingFields = true, SafeMode = safeMode };
-#if !NETFRAMEWORK
-                // Supporting MemoryStream even where it is not serializable anymore
-                if (safeMode)
-                    surrogate.IsTypeSupported = t => t == typeof(MemoryStream) || SerializationHelper.IsSafeType(t);
-#endif
+                using var surrogate = new CustomSerializerSurrogateSelector { IgnoreNonExistingFields = true };
 
                 var binaryFormatter = new BinaryFormatter
                 {
                     SurrogateSelector = surrogate,
                     Binder = typeResolver != null
                         ? new ResXSerializationBinder(typeResolver)
-                        : new WeakAssemblySerializationBinder { SafeMode = safeMode }
+                        : new WeakAssemblySerializationBinder()
                 };
 
                 object? result = null;
-                if (serializedData.Length > 0)
+                if (serializedData.Length <= 0)
+                    return result;
+
+                using var ms = new MemoryStream(serializedData);
+#if NET8_0_OR_GREATER
+                try
+#endif
                 {
-                    using (var ms = new MemoryStream(serializedData))
-                        result = binaryFormatter.Deserialize(ms);
-                    if (result != ResXNullRef.Value && IsNullRef(result.GetType().AssemblyQualifiedName))
-                        result = ResXNullRef.Value;
+                    result = binaryFormatter.Deserialize(ms);
                 }
+#if NET9_0_OR_GREATER
+                catch (PlatformNotSupportedException e)
+                {
+                    Throw.PlatformNotSupportedException(Res.ResourcesBinaryFormatterRemoved(dataNodeInfo.Name), e);
+                }
+#endif
+#if NET8_0_OR_GREATER
+                catch (NotSupportedException e)
+                {
+                    Throw.NotSupportedException(Res.ResourcesBinaryFormatterDisabled(dataNodeInfo.Name), e);
+                }
+#endif
+                if (result != ResXNullRef.Value && IsNullRef(result.GetType().AssemblyQualifiedName))
+                    result = ResXNullRef.Value;
 
                 return result;
             }
-#endif
 
             [RequiresUnreferencedCode("TypeDescriptor.GetConverter")]
             static object? DeserializeByTypeConverter(DataNodeInfo dataNodeInfo, ITypeResolutionService? typeResolver, bool safeMode, Type? expectedType, string typeName)
@@ -1803,11 +1842,7 @@ namespace KGySoft.Resources
             {
                 if (safeMode)
                     Throw.SerializationException(Res.ResourcesBinaryFormatterSafeModeNotSupported(dataNodeInfo.Name, dataNodeInfo.Line, dataNodeInfo.Column));
-#if NET8_0_OR_GREATER
-                Throw.NotSupportedException(Res.ResourcesBinaryFormatterNotSupported(mimeType, dataNodeInfo.Line, dataNodeInfo.Column));
-#else
-                return DeserializeByBinaryFormatter(dataNodeInfo, typeResolver, safeMode);
-#endif
+                return DeserializeByBinaryFormatter(dataNodeInfo, typeResolver);
             }
 
             // 2.) By TypeConverter from byte[]
@@ -1844,6 +1879,26 @@ namespace KGySoft.Resources
         [RequiresUnreferencedCode("NodeInfoToObject, GetValue")]
         private object? CloneValue(ITypeResolutionService? typeResolver, string? basePath)
         {
+            #region Local Methods
+
+            DataNodeInfo? TryCreateClonedData()
+            {
+                Debug.Assert(cloneData == null && fileRef != null);
+                try
+                {
+                    // Note: this will be a different DataNodeInfo without the file ref (that's why we create it from a new node)
+                    return new ResXDataNode(Name, cachedValue).GetDataNodeInfo(null, null, false);
+                }
+                catch (Exception e) when (!e.IsCritical())
+                {
+                    // Could not create the non-fileRef serialized data. In worst case the resource will be repeatedly deserialized from file whenever it is accessed.
+                    // This cannot happen in safe mode where file refs are not supported.
+                    return null;
+                }
+            }
+
+            #endregion
+
             Debug.Assert(cachedValue is not (string or ResXNullRef or ValueType or Type), "String, ValueType, Type or null values should never be cloned.");
 
             // we have no value yet: deserializing from FileRef or .resx data
@@ -1853,9 +1908,8 @@ namespace KGySoft.Resources
                 object? result = GetValue(typeResolver, basePath);
 
                 // fileRef of a type that has to be cloned: immediately creating an in-memory serialized cache so further clone requests will not access the file again
-                // Note: this will be a different DataNodeInfo without the file ref (that's why we create it from a new node)
                 if (fileRef != null && cachedValue is not (string or MemoryStream or ValueType or Type))
-                    cloneData ??= new ResXDataNode(Name, cachedValue).GetDataNodeInfo(null, null, false);
+                    cloneData ??= TryCreateClonedData();
 
                 return result;
             }
@@ -1876,7 +1930,7 @@ namespace KGySoft.Resources
                 if (fileRef == null)
                     GetDataNodeInfo(null, null, false);
                 else
-                    cloneData = new ResXDataNode(Name, cachedValue).GetDataNodeInfo(null, null, false); 
+                    cloneData = TryCreateClonedData();
             }
         }
 

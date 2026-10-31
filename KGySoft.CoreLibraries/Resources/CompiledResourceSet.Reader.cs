@@ -18,6 +18,7 @@
 using System;
 using System.Collections;
 using System.ComponentModel;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Runtime.Serialization.Formatters.Binary;
 using System.Text;
@@ -25,6 +26,15 @@ using System.Threading;
 
 using KGySoft.CoreLibraries;
 using KGySoft.Reflection;
+using KGySoft.Serialization.Binary;
+
+#endregion
+
+#region Suppressions
+
+#if NET5_0_OR_GREATER
+#pragma warning disable SYSLIB0011 // Type is obsolete - supporting BinaryFormatter-serialized resources for compatibility reasons in non-safe mode
+#endif
 
 #endregion
 
@@ -51,6 +61,8 @@ namespace KGySoft.Resources
             #endregion
 
             #region Nested classes
+
+            #region CompiledResourceEnumerator class
 
             internal sealed class CompiledResourceEnumerator : IDictionaryEnumerator
             {
@@ -198,6 +210,20 @@ namespace KGySoft.Resources
             }
 
             #endregion
+
+            #region UnknownType class
+
+            private sealed class UnknownType;
+
+            #endregion
+
+            #endregion
+
+            #endregion
+
+            #region Constants
+
+            private const string unknownTypeName = "System.Resources.Extensions.UnknownType";
 
             #endregion
 
@@ -644,7 +670,7 @@ namespace KGySoft.Resources
                         return new TimeSpan(reader.ReadInt64());
                     else if (type == typeof(decimal))
                     {
-#if NETCOREAPP2_1_OR_GREATER || NETSTANDARD2_1_OR_GREATER
+#if NET5_0_OR_GREATER
                         Span<int> bits = stackalloc int[4];
 #else
                         int[] bits = new int[4];
@@ -820,78 +846,19 @@ namespace KGySoft.Resources
             private Type UseReflectionToGetType(int typeIndex)
             {
 #warning TODO: use TypeResolver, respect safe mode
+                // manually mapping UnknownType
+                if (types[typeIndex].Name == unknownTypeName)
+                    return typeof(UnknownType);
+
                 types[typeIndex].Type = Type.GetType(types[typeIndex].Name);
                 return types[typeIndex].Type ?? Throw.NotSupportedException<Type>(Res.ReflectionCannotResolveType(types[typeIndex].Name));
             }
 
             private object DeserializeObject(string name, int typeIndex)
             {
-                // TODO: remove
-                //if (!EnableUnsafeBinaryFormatterSerialization)
-                //{
-                //    throw new NotSupportedException(SR.BinaryFormatter_SerializationDisallowed);
-                //}
-
-                //if (_binaryFormatter is null)
-                //{
-                //    InitializeBinaryFormatter();
-                //}
-
-                //Debug.Assert(_binaryFormatter is not null, "BinaryFormatter should be initialized or we should have thrown an exception!");
-
-                //Type type = FindType(typeIndex);
-
-                //object graph = DeserializeLocal(reader.BaseStream);
-
-                //// guard against corrupted resources
-                //if (graph.GetType() != type)
-                //    throw new BadImageFormatException(SR.Format(SR.BadImageFormat_ResType_SerBlobMismatch, type.FullName, graph.GetType().FullName));
-
-                //return graph;
-
-                //[UnconditionalSuppressMessage("AotAnalysis", "IL3050:RequiresDynamicCode",
-                //    Justification = "InitializeBinaryFormatter will get trimmed out when AllowCustomResourceTypes is set to false. " +
-                //    "When set to true, we will already throw a warning for this feature switch, so we suppress this one in order for" +
-                //    "the user to only get one error.")]
-                //void InitializeBinaryFormatter()
-                //{
-                //    _binaryFormatter = CreateBinaryFormatter();
-                //}
-
-                //[UnconditionalSuppressMessage("AotAnalysis", "IL3050:RequiresDynamicCode",
-                //    Justification = "InitializeBinaryFormatter will get trimmed out when AllowCustomResourceTypes is set to false. " +
-                //    "When set to true, we will already throw a warning for this feature switch, so we suppress this one in order for" +
-                //    "the user to only get one error.")]
-                //[UnconditionalSuppressMessage("ReflectionAnalysis", "IL2121:RequiresUnreferencedCode",
-                //    Justification = "InitializeBinaryFormatter will get trimmed out when AllowCustomResourceTypes is set to false. " +
-                //    "When set to true, we will already throw a warning for this feature switch, so we suppress this one in order for" +
-                //    "the user to only get one error.")]
-                //[UnconditionalSuppressMessage("ReflectionAnalysis", "IL2026:RequiresUnreferencedCode",
-                //    Justification = "InitializeBinaryFormatter will get trimmed out when AllowCustomResourceTypes is set to false. " +
-                //    "When set to true, we will already throw a warning for this feature switch, so we suppress this one in order for" +
-                //    "the user to only get one error.")]
-                //object DeserializeLocal(Stream stream) => Deserialize(_binaryFormatter, stream);
-
-                // TODO: required members
-                ////[FeatureSwitchDefinition("System.Runtime.Serialization.EnableUnsafeBinaryFormatterSerialization")]
-                ////private static bool EnableUnsafeBinaryFormatterSerialization { get; } = AppContext.TryGetSwitch("System.Runtime.Serialization.EnableUnsafeBinaryFormatterSerialization", out bool value)
-                ////    ? value
-                ////    : false;
-
-                ////[RequiresUnreferencedCode("BinaryFormatter serialization is not trim compatible because the type of objects being processed cannot be statically discovered.")]
-                ////[UnsafeAccessor(UnsafeAccessorKind.Method, Name = "Deserialize")]
-                ////private static extern object Deserialize(
-                ////    [UnsafeAccessorType(BinaryFormatterTypeName)] object formatter,
-                ////    Stream serializationStream);
-
-                ////[UnsafeAccessor(UnsafeAccessorKind.Constructor)]
-                ////[return: UnsafeAccessorType(BinaryFormatterTypeName)]
-                ////private static extern object CreateBinaryFormatter();
-
-
                 Type type = FindType(typeIndex);
                 if (!extensionsEnabled)
-                    return ReadBinaryFormattedObject();
+                    return ReadBinaryFormattedObject(name);
 
                 // read type
                 SerializationFormat format = (SerializationFormat)reader.Read7BitInt();
@@ -909,15 +876,9 @@ namespace KGySoft.Resources
 
                             long originalPosition = reader.BaseStream.Position;
 
-                            value = ReadBinaryFormattedObject();
-
-#warning handle UnknownType
-                            //if (type == typeof(UnknownType)) // System.Resources.Extensions.UnknownType
-                            //{
-                            //    // type information was omitted at the time of writing
-                            //    // allow the payload to define the type
-                            //    type = value.GetType();
-                            //}
+                            value = ReadBinaryFormattedObject(name);
+                            if (type == typeof(UnknownType))
+                                type = value.GetType();
 
                             long bytesRead = reader.BaseStream.Position - originalPosition;
 
@@ -968,8 +929,6 @@ namespace KGySoft.Resources
 #endif
 
                             {
-                                // For the case that we've memory mapped in the .resources
-                                // file, just return a Stream pointing to that block of memory.
                                 unsafe
                                 {
                                     stream = new UnmanagedMemoryStream(((UnmanagedMemoryStream)reader.BaseStream).PositionPointer, length, length, FileAccess.Read);
@@ -983,34 +942,43 @@ namespace KGySoft.Resources
                         return Throw.BadImageFormatException<object>(Res.ResourcesCompiledStreamInvalid);
                 }
 
-                // Make sure we deserialized the type that we expected.
-                // This protects against bad typeconverters or bad binaryformatter payloads.
                 if (value.GetType() != type)
                     Throw.BadImageFormatException(Res.ResourcesTypeMismatch(name, type, value.GetType()));
 
                 return value;
             }
 
-            private object ReadBinaryFormattedObject()
+#if NET5_0_OR_GREATER
+            [SuppressMessage("Security", "CS0618:Type or member is obsolete", Justification = "To provide compatibility format, not executed in safe mode")]
+#endif
+            private object ReadBinaryFormattedObject(string name)
             {
-                // TODO: consider special handling?
-                //if (extensionsEnabled)
-                //{
-                //    BinaryFormattedObject binaryFormattedObject = new(reader.BaseStream);
-
-                //    return binaryFormattedObject.Deserialize();
-                //}
-                //else
+                Debug.Assert(!owner!.safeMode);
+                using var surrogate = new CustomSerializerSurrogateSelector { IgnoreNonExistingFields = true };
+                BinaryFormatter formatter = new()
                 {
-                    // TODO: handle .NET9+
-#pragma warning disable SYSLIB0011
-                    BinaryFormatter? formatter = new()
-                    {
-                        //Binder = new UndoTruncatedTypeNameSerializationBinder()
-                    };
+                    SurrogateSelector = surrogate,
+                    Binder = new WeakAssemblySerializationBinder()
+                };
+
+#if NET8_0_OR_GREATER
+                try
+#endif
+                {
                     return formatter.Deserialize(reader.BaseStream);
-#pragma warning restore SYSLIB0011
                 }
+#if NET9_0_OR_GREATER
+                catch (PlatformNotSupportedException e)
+                {
+                    return Throw.PlatformNotSupportedException<object>(Res.ResourcesBinaryFormatterRemoved(name), e);
+                }
+#endif
+#if NET8_0_OR_GREATER
+                catch (NotSupportedException e)
+                {
+                    return Throw.NotSupportedException<object>(Res.ResourcesBinaryFormatterDisabled(name), e);
+                }
+#endif
             }
 
             /// <summary>

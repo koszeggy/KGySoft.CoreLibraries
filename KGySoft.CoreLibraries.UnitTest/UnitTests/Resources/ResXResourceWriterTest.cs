@@ -27,9 +27,6 @@ using System.Drawing;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-#if !NET35
-using System.Numerics;
-#endif
 #if NETCOREAPP
 using System.Reflection;
 #endif
@@ -39,9 +36,7 @@ using System.Runtime.CompilerServices;
 #if NET6_0_OR_GREATER
 using System.Runtime.InteropServices;
 #endif
-#if !NET8_0_OR_GREATER
 using System.Runtime.Serialization;
-#endif
 using System.Text;
 #if NETFRAMEWORK
 using System.Windows.Forms; 
@@ -422,9 +417,6 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
 
 #if NETFRAMEWORK
             SystemSerializeObjects(referenceObjects);
-#else
-            // preloading BigInteger original identity for safe deserialization in compatibility mode
-            Reflector.ResolveAssembly("System.Numerics, Version=4.0.0.0, PublicKeyToken=b77a5c561934e089");
 #endif
             KGySerializeObjects(referenceObjects, true);
             KGySerializeObjects(referenceObjects, false);
@@ -844,11 +836,9 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
             SystemSerializeObjects(referenceObjects);
 #endif
 
+            KGySerializeObjects(referenceObjects, true, safeMode: false); // apart from simple byte[] BinaryFormatter is used, which is not supported in safe mode
 #if NETCOREAPP3_0 // .NET Core 3.0 fails to deserialize empty byte array - returns null instead
-            KGySerializeObjects(referenceObjects, true, safeMode: false); // apart from simple byte[] BinaryFormatter is used, which is not supported in safe mode
             KGySerializeObjects(referenceObjects, false, false);
-#elif !NET8_0_OR_GREATER
-            KGySerializeObjects(referenceObjects, true, safeMode: false); // apart from simple byte[] BinaryFormatter is used, which is not supported in safe mode
 #else
             KGySerializeObjects(referenceObjects, false);
 #endif
@@ -971,10 +961,8 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
                 new NonSerializableClass()
             ];
 
-#if !NET8_0_OR_GREATER
-            AssertThrows<SerializationException>(() => KGySerializeObjects(referenceObjects, true), "In safe mode it is not allowed to deserialize resource \"0_NonSerializableClass\" because it was serialized by BinaryFormatter.");
+            AssertThrows<SerializationException>(() => KGySerializeObjects(referenceObjects, true), "In safe mode it is not allowed to deserialize resource \"0_NonSerializableClass\", because it was serialized by BinaryFormatter.");
             KGySerializeObjects(referenceObjects, true, safeMode: false);
-#endif
             KGySerializeObjects(referenceObjects, false);
         }
 

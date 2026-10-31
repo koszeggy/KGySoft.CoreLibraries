@@ -112,9 +112,7 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
         /// Tests whether the different kinds of objects can be deserialized.
         /// </summary>
         [Test]
-#if !NETCOREAPP2_0 && WINDOWS
         [DynamicDependency(DynamicallyAccessedMemberTypes.PublicConstructors, typeof(Bitmap))]
-#endif
         public void GetObject()
         {
             var path = Combine(Files.GetExecutingPath(), "Resources", "TestResourceResX.resx");
@@ -143,10 +141,8 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
             Assert.IsInstanceOf<ImageListStreamer>(rs.GetObject("TestObjectEmbedded"));
 #endif
 
-#if !NETCOREAPP2_0 && WINDOWS
             // mime, converted from byte array by type converter
             Assert.IsInstanceOf<Bitmap>(rs.GetObject("TestImageEmbedded"));
-#endif
 
             // WinForms.FileRef/byte[]
             Assert.IsInstanceOf<byte[]>(rs.GetObject("TestBinFile"));
@@ -154,10 +150,8 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
             // WinForms.FileRef/MemoryStream
             Assert.IsInstanceOf<MemoryStream>(rs.GetObject("TestSound"));
 
-#if !NETCOREAPP2_0 && WINDOWS
             // WinForms.FileRef/object created from stream
             Assert.IsInstanceOf<Bitmap>(rs.GetObject("TestImage")); 
-#endif
         }
 
         /// <summary>
@@ -325,9 +319,7 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
 
             // by type converter
             rs.SetObject("TypeConverter/string", Point.Empty);
-#if !(NETCOREAPP2_0 || NETCOREAPP2_1) && WINDOWS
             rs.SetObject("TypeConverter/byte[]", SystemIcons.Application.ToBitmap()); 
-#endif
 
             // binary serialization
             rs.SetObject("DBNull", DBNull.Value);

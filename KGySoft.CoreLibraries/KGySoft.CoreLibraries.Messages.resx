@@ -1071,11 +1071,14 @@ If the collection has an initializer constructor, then using XmlSerializer.Seria
   <data name="Resources_MimeTypeNotSupportedFormat" xml:space="preserve">
     <value>Unsupported mime type "{0}" at line {1}, position {2}.</value>
   </data>
-  <data name="Resources_BinaryFormatterNotSupportedFormat" xml:space="preserve">
-    <value>When targeting .NET 8 or later, resources serialized by BinaryFormatter (mime type "{0}") are no longer supported. Line {1}, position {2}.</value>
+  <data name="Resources_BinaryFormatterRemovedFormat" xml:space="preserve">
+    <value>Resource '{0}' was serialized by BinaryFormatter, which has been removed from the core .NET libraries in .NET 9.0. To be able to deserialize this resource in .NET 9.0 and above, you need to reference the System.Runtime.Serialization.Formatters package in your project, and enable the System.Runtime.Serialization.EnableUnsafeBinaryFormatterSerialization app context switch. Deserialization of this resource will still not be supported in safe mode.</value>
+  </data>
+  <data name="Resources_BinaryFormatterDisabledFormat" xml:space="preserve">
+    <value>Resource '{0}' was serialized by BinaryFormatter, which is disabled by default in .NET 8.0 and above. To be able to deserialize this resource in .NET 8.0 and above, you need to enable the System.Runtime.Serialization.EnableUnsafeBinaryFormatterSerialization app context switch. Deserialization of this resource will still not be supported in safe mode.</value>
   </data>
   <data name="Resources_BinaryFormatterSafeModeNotSupportedFormat" xml:space="preserve">
-    <value>In safe mode it is not allowed to deserialize resource "{0}" because it was serialized by BinaryFormatter. Line {1}, position {2}.</value>
+    <value>In safe mode it is not allowed to deserialize resource "{0}", because it was serialized by BinaryFormatter. Line {1}, position {2}.</value>
   </data>
   <data name="Resources_FileRefFileNotSupportedSafeModeFormat" xml:space="preserve">
     <value>In safe mode it is not supported to deserialize file references. Resource name: {0}.</value>
@@ -1165,8 +1168,11 @@ You may try to specify the expected type or use the unsafe GetValue if the resou
   <data name="Resources_FileRefFileNotFoundFormat" xml:space="preserve">
     <value>File in ResX file reference cannot be found: {0}. Is base path set correctly?</value>
   </data>
-  <data name="Resources_CompatibleFormatNotSupportedFormat" xml:space="preserve">
-    <value>Saving a resource of type "{0}" is not supported in compatible format because BinaryFormatter is not supported in .NET 8 and above. Either apply the TypeConverterAttribute for type "{0}" that can convert to and from byte array or string, or disable compatible format.</value>
+  <data name="Resources_CompatibleFormatBinaryFormatterRemovedFormat" xml:space="preserve">
+    <value>Could not save a resource of type "{0}" in compatible format, because BinaryFormatter has been removed from the core .NET libraries in .NET 9.0. Either apply the TypeConverterAttribute for type "{0}" that can convert to and from byte array or string, or disable compatible format. If you still want to save the resource in compatible format with BinaryFormatter in .NET 9.0 or above, you need to reference the System.Runtime.Serialization.Formatters package in your project, and enable the System.Runtime.Serialization.EnableUnsafeBinaryFormatterSerialization app context switch. Deserialization of this resource will not work in safe mode.</value>
+  </data>
+  <data name="Resources_CompatibleFormatBinaryFormatterDisabledFormat" xml:space="preserve">
+    <value>Could not save a resource of type "{0}" in compatible format, because BinaryFormatter is disabled by default in .NET 8.0 and above. If you still want to save the resource in compatible format with BinaryFormatter in .NET 8.0 or above, you need to enable the System.Runtime.Serialization.EnableUnsafeBinaryFormatterSerialization app context switch. Deserialization of this resource will not work in safe mode.</value>
   </data>
   <data name="ByteArrayExtensions_SeparatorInvalidHex" xml:space="preserve">
     <value>The separator contains invalid characters. Hex digits are not allowed in separator.</value>

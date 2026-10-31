@@ -320,7 +320,7 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
             Assert.IsInstanceOf<MemoryStream>(resx);
             Assert.AreEqual(manager.GetString(resName, inv), new StreamReader(resx, Encoding.Unicode).ReadToEnd());
 
-#if !(NETCOREAPP2_0 || NETCOREAPP2_1) && WINDOWS && !AOT // .NET Core 2.x: System.NotSupportedException : Cannot read resources that depend on serialization; AOT: FileNotFoundException: Could not resolve assembly 'System.Reflection.Metadata.AssemblyNameInfo'
+#if !(NETCOREAPP2_0 || NETCOREAPP2_1) // .NET Core 2.x: Type "System.Drawing.Bitmap" does not have a special constructor to deserialize it as ISerializable.
             // even for non-string resources
             resName = "TestImage";
             manager.Source = ResourceManagerSources.CompiledOnly;
