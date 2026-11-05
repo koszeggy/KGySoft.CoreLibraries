@@ -21,6 +21,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Runtime.Serialization;
 using System.Security;
 using System.Threading;
@@ -1350,6 +1351,25 @@ namespace KGySoft.Collections
 
             value = default;
             return false;
+        }
+
+        // bool success is needed for older platforms where Unsafe.IsNullRef<T> is not available
+        internal ref TValue TryGetValueRef(string key, out bool success)
+        {
+            int i = GetItemIndex(key);
+            if (i >= 0)
+            {
+                success = true;
+                return ref entries![i].Value!;
+            }
+
+            success = false;
+#if NET5_0_OR_GREATER
+            return ref Unsafe.NullRef<TValue>();
+#else
+            var result = new StrongBox<TValue>();
+            return ref result.Value; // becomes invalid immediately, must not be dereferenced if success is false
+#endif
         }
 
         #endregion

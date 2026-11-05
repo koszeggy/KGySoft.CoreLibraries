@@ -1298,7 +1298,7 @@ namespace KGySoft.Resources
 
         [RequiresDynamicCode(ResXCommon.UnsafeReadRequiresDynamicCodeMessage)]
         [RequiresUnreferencedCode(ResXCommon.UnsafeReadRequiresUnreferencedCodeMessage)]
-        object? IExpandoResourceSetInternal.GetResource(string name, bool ignoreCase, bool isString, bool asSafe, bool cloneValue)
+        object? IResourceSetInternal.GetResource(string name, bool ignoreCase, bool isString, bool asSafe, bool cloneValue)
             => GetResourceInternal(name, ignoreCase, isString, asSafe, cloneValue);
 
         [RequiresDynamicCode(ResXCommon.UnsafeReadRequiresDynamicCodeMessage)]

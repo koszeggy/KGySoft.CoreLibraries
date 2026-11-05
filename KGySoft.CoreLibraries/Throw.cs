@@ -133,7 +133,7 @@ namespace KGySoft
         [MethodImpl(MethodImplOptions.NoInlining)][ContractAnnotation("=> halt")][DoesNotReturn]internal static void FormatException() => throw CreateFormatException(Res.ArgumentInvalidString);
         [MethodImpl(MethodImplOptions.NoInlining)][ContractAnnotation("=> halt")][DoesNotReturn]internal static void FormatException(string message) => throw CreateFormatException(message);
         
-        [MethodImpl(MethodImplOptions.NoInlining)][ContractAnnotation("=> halt")][DoesNotReturn]internal static void BadImageFormatException(string message) => throw CreateBadImageFormatException(message);
+        [MethodImpl(MethodImplOptions.NoInlining)][ContractAnnotation("=> halt")][DoesNotReturn]internal static void BadImageFormatException(string message, Exception? inner = null) => throw CreateBadImageFormatException(message, inner);
         [MethodImpl(MethodImplOptions.NoInlining)][ContractAnnotation("=> halt")][DoesNotReturn]internal static T BadImageFormatException<T>(string message, Exception? inner = null) => throw CreateBadImageFormatException(message, inner);
 
         #endregion

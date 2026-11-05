@@ -13,20 +13,17 @@
 
 #endregion
 
+#region Usings
+
 using System.Diagnostics.CodeAnalysis;
+
+#endregion
 
 namespace KGySoft.Resources
 {
-    /// <summary>
-    /// Represents a class that can hold replaceable resources
-    /// </summary>
-    internal interface IExpandoResourceSetInternal
+    internal interface IExpandoResourceSetInternal : IResourceSetInternal
     {
         #region Methods
-
-        [RequiresDynamicCode(ResXCommon.UnsafeReadRequiresDynamicCodeMessage)]
-        [RequiresUnreferencedCode(ResXCommon.UnsafeReadRequiresUnreferencedCodeMessage)]
-        object? GetResource(string name, bool ignoreCase, bool isString, bool asSafe, bool cloneValue);
 
         [RequiresDynamicCode(ResXCommon.UnsafeReadRequiresDynamicCodeMessage)]
         [RequiresUnreferencedCode(ResXCommon.UnsafeReadRequiresUnreferencedCodeMessage)]

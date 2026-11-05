@@ -870,12 +870,7 @@ namespace KGySoft.CoreLibraries
 
                 result = new Dictionary<TEnum, string>(Names.Length, ComparerHelper<TEnum>.EqualityComparer);
                 for (int i = 0; i < Values.Length; i++)
-                {
-                    // avoiding duplicated keys (multiple names for the same value)
-                    if (!result.ContainsKey(values![i]))
-                        result.Add(values[i], names![i]);
-                }
-
+                    result.TryAdd(values![i], names![i]);
                 return valueNamePairs = result;
             }
         }

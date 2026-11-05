@@ -17,6 +17,9 @@
 
 using System;
 using System.Collections;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Resources;
 
@@ -38,7 +41,7 @@ namespace KGySoft.Resources
     /// - System.IO.MemoryStream can also be used, but only with AQN, using mscorlib identity with no alias
     /// - every other type attempt throws FileNotFoundException: Could not resolve assembly 'System.Reflection.Metadata.AssemblyNameInfo' when opening a resource set, even if only string resources are actually accessed.
     /// </summary>
-    internal sealed partial class CompiledResourceSet : ResourceSet
+    internal sealed partial class CompiledResourceSet : ResourceSet, IResourceSetInternal, IEnumerable
     {
         #region Nested types
 
@@ -72,14 +75,263 @@ namespace KGySoft.Resources
             Stream = 0x21,
 
             // User types - deserialization requires TypeConverter, ctor with Stream, or BinaryFormatter
-            StartOfUserTypes = 0x40
+            CustomType = 0x40,
+            StartOfUserTypes = CustomType,
         }
 
         #endregion
 
-        #region Nested structs
+        #region Nested classes
 
-        #region ResourceLocator struct
+        #region CompiledResourceDataNode class
+
+        [DebuggerDisplay("{Name,nq} ({GetAvailableTypeName(),nq})")]
+        private sealed class CompiledResourceDataNode
+        {
+            #region Fields
+
+            private readonly CompiledResourceReader? reader;
+            private readonly ResourceTypeCode typeCode;
+            private readonly long dataPosition;
+
+            private object? cachedValue;
+
+            #endregion
+
+            #region Properties
+
+            #region Internal Properties
+
+            internal string Name { get; }
+            internal string? TypeName { get; }
+
+            #endregion
+
+            #region Private Properties
+
+            private bool NeedsCloning => typeCode > ResourceTypeCode.LastPrimitive;
+#warning adjust NeedsCloning
+            //&& (cachedValue == null || cachedValue.GetType().IsManaged and is not delegate/type/string/etc); // TODO: see IsDeepCloned
+
+            #endregion
+
+            #endregion
+
+            #region Constructors
+
+            internal CompiledResourceDataNode(string name, string? typeName)
+            {
+                Name = name;
+                TypeName = typeName;
+            }
+
+            internal CompiledResourceDataNode(CompiledResourceReader reader, string name, string typeName, ResourceTypeCode typeCode)
+                : this(name, typeName)
+            {
+#if NET45_OR_GREATER || !NETFRAMEWORK
+                Debug.Assert(reader.SyncRoot.IsHeldByCurrentThread);
+#endif
+                this.reader = reader;
+                this.typeCode = typeCode;
+                dataPosition = reader.Reader.BaseStream.Position;
+            }
+
+            #endregion
+
+            #region Methods
+
+            #region Public Methods
+
+            public override string ToString() => typeCode == ResourceTypeCode.Null ? String.Empty
+                : cachedValue is object value ? value.ToString() ?? String.Empty
+                : GetAvailableTypeName();
+
+            #endregion
+
+            #region Internal Methods
+
+            internal object? GetValueInternal(bool isString, bool asSafe, bool cloneValue) => asSafe
+                ? GetValueSafeInternal(isString)
+                : GetValueUnsafeInternal(isString, cloneValue);
+
+            #endregion
+
+            #region Private Methods
+
+            private object? GetValueSafeInternal(bool isString)
+            {
+                // getting as non-string safely: never cloning, because a compiled resource data node is not mutable (apart from the lazy deserialization)
+                if (!isString)
+                    return this;
+
+                if (typeCode == ResourceTypeCode.Null)
+                    return null;
+
+                // returning a string for any type below
+                object? result = cachedValue;
+                if (result is not null)
+                    return result.ToStringInternal(CultureInfo.InvariantCulture);
+
+                // actual non-loaded string: loading and always caching the string value
+                if (typeCode == ResourceTypeCode.String)
+                    return cachedValue ??= (string)reader!.LoadObject(Name, dataPosition, typeCode);
+
+                // non-loaded non-string resource in safe mode: returning the type name as string
+                return GetAvailableTypeName();
+            }
+
+            private object? GetValueUnsafeInternal(bool isString, bool cloneValue)
+            {
+                if (cachedValue is string || typeCode == ResourceTypeCode.Null)
+                    return cachedValue;
+
+                if (isString)
+                {
+                    if (typeCode is not ResourceTypeCode.String)
+                        Throw.InvalidOperationException(Res.ResourcesNonStringResourceWithType(Name, cachedValue?.GetType().GetName(TypeNameKind.LongName) ?? GetAvailableTypeName()));
+                    cachedValue ??= reader!.LoadObject(Name, dataPosition, typeCode);
+                    Debug.Assert(cachedValue is string);
+                    return cachedValue;
+                }
+
+                bool? needsCloning = null;
+                bool toLoad = cachedValue == null || cloneValue && (needsCloning = NeedsCloning).Value;
+                if (!toLoad)
+                    return cachedValue;
+
+                object result = reader!.LoadObject(Name, dataPosition, typeCode);
+                if (cachedValue == null && (!cloneValue || !needsCloning.GetValueOrDefault(NeedsCloning)))
+                    cachedValue ??= result;
+                return result;
+            }
+
+            private string GetAvailableTypeName()
+            {
+                if (TypeName != null)
+                    return TypeName;
+                ResourceTypeCode code = typeCode > ResourceTypeCode.StartOfUserTypes ? ResourceTypeCode.CustomType : typeCode;
+                return code.ToString(EnumFormattingOptions.Auto);
+            }
+
+            #endregion
+
+            #endregion
+        }
+
+        #endregion
+
+        #region CompiledResourceEnumerator class
+
+        private sealed class CompiledResourceEnumerator : IDictionaryEnumerator
+        {
+            #region Enumerations
+
+            private enum States
+            {
+                BeforeFirst,
+                Enumerating,
+                AfterLast
+            }
+
+            #endregion
+
+            #region Fields
+
+            private readonly CompiledResourceSet owner;
+
+            private StringKeyedDictionary<ResourceLocator>.Enumerator wrappedEnumerator;
+            private States state;
+            private CompiledResourceDataNode? currentNode; // used when the resource is loaded by the enumerator
+
+            #endregion
+
+            #region Properties
+
+            public object Current => Entry;
+
+            public DictionaryEntry Entry
+            {
+                get
+                {
+                    if (state != States.Enumerating)
+                        Throw.InvalidOperationException(Res.IEnumeratorEnumerationNotStartedOrFinished);
+
+                    KeyValuePair<string, ResourceLocator> current = wrappedEnumerator.Current;
+
+                    // If the resource has not been loaded yet, the ResourceLocator.Value field is null. In that case we load the value by CompiledResourceSet.GetValueInternal,
+                    // which also sets the Value in the StringKeyedDictionary by reference. As current is a copy here, it will not appear in currentValue, so we cache the result
+                    // in the currentNode field, which is relevant only when someone reads the Current, Value or Entry properties of this enumerator multiple times
+                    // without moving to the next entry. On repeated enumerations current.Value.Value will never be null again.
+                    // NOTE: the resource is still not deserialized at this step, because asSafe is true, so GetValueInternal returns only the CompiledResourceDataNode.
+                    CompiledResourceDataNode value = current.Value.Value
+                        ?? (currentNode ??= (CompiledResourceDataNode)owner.GetValueInternal(current.Key, ignoreCase: false, isString: false, asSafe: true, cloneValue: false)!);
+
+                    // This is where an actual deserialization may occur, if safeMode is false. It can even be toggled during the enumeration.
+                    return new DictionaryEntry(current.Key, value.GetValueInternal(false, owner.safeMode, owner.cloneValues));
+                }
+            }
+
+            public object Key
+            {
+                get
+                {
+                    if (state != States.Enumerating)
+                        Throw.InvalidOperationException(Res.IEnumeratorEnumerationNotStartedOrFinished);
+                    return wrappedEnumerator.Current.Key;
+                }
+            }
+
+            public object? Value => Entry.Value;
+
+            #endregion
+
+            #region Constructors
+
+            internal CompiledResourceEnumerator(CompiledResourceSet owner)
+            {
+                this.owner = owner;
+                StringKeyedDictionary<ResourceLocator>? data = owner.resources;
+                if (data == null)
+                    Throw.ObjectDisposedException();
+                wrappedEnumerator = data.GetEnumerator();
+                state = States.BeforeFirst;
+            }
+
+            #endregion
+
+            #region Methods
+
+            public bool MoveNext()
+            {
+                if (state == States.AfterLast)
+                    return false;
+                if (state == States.BeforeFirst)
+                    state = States.Enumerating;
+
+                currentNode = null;
+                if (wrappedEnumerator.MoveNext())
+                    return true;
+
+                state = States.AfterLast;
+                return false;
+            }
+
+            public void Reset()
+            {
+                state = States.BeforeFirst;
+                wrappedEnumerator.Reset();
+            }
+
+            #endregion
+        }
+
+        #endregion
+
+        #endregion
+
+        #endregion
+
+        #region Nested structs
 
         private struct ResourceLocator
         {
@@ -87,41 +339,29 @@ namespace KGySoft.Resources
 
             internal int DataPosition { get; }
 
-            internal object? Value { get; }
+            internal CompiledResourceDataNode? Value { get; set; }
 
             #endregion
 
             #region Constructors
 
-            internal ResourceLocator(int dataPos, object? value)
-            {
-                DataPosition = dataPos;
-                Value = value;
-            }
+            internal ResourceLocator(int dataPos) => DataPosition = dataPos;
 
             #endregion
 
             #region Methods
 
-            internal static bool CanCache(ResourceTypeCode value)
-            {
-#warning TODO: remove, apply the same logic as in
-                return value <= ResourceTypeCode.LastPrimitive;
-            }
+            public override string ToString() => Value?.ToString() ?? "<Unloaded>";
 
             #endregion
         }
 
         #endregion
 
-        #endregion
-
-        #endregion
-
         #region Fields
 
         private bool safeMode;
-        private bool cloneValues;
+        private bool cloneValues = true;
         private StringKeyedDictionary<ResourceLocator>? resources;
         private StringKeyedDictionary<ResourceLocator>? resourcesIgnoreCase;
         private CompiledResourceReader? resReader;
@@ -132,7 +372,6 @@ namespace KGySoft.Resources
 
         #region Public Properties
 
-#warning TODO: set by caller GetResourceSet, implement interface
         public bool CloneValues
         {
             get => cloneValues;
@@ -148,8 +387,7 @@ namespace KGySoft.Resources
 
         #region Internal Properties
 
-#warning TODO: set by caller GetResourceSet, implement interface
-        internal bool SafeMode
+        public bool SafeMode
         {
             get => safeMode;
             set
@@ -173,8 +411,7 @@ namespace KGySoft.Resources
             Table = null;
 #endif
 
-            resources = new StringKeyedDictionary<ResourceLocator>();
-            resReader = new CompiledResourceReader(this, br, useExtensions);
+            resReader = new CompiledResourceReader(this, br, useExtensions, out resources);
         }
 
         #endregion
@@ -243,25 +480,6 @@ namespace KGySoft.Resources
             // System.Resources.Extensions.RuntimeResourceSet, System.Resources.Extensions, Version=4.0.0.0, Culture=neutral, PublicKeyToken=cc7b13ffcd2ddd51
         }
 
-        private static object? ReadValue(CompiledResourceReader reader, string name, int dataPos, bool isString, out ResourceLocator locator)
-        {
-            object? value;
-            ResourceTypeCode typeCode;
-
-            if (isString)
-            {
-                value = reader.LoadString(name, dataPos);
-                typeCode = ResourceTypeCode.String;
-            }
-            else
-            {
-                value = reader.LoadObject(name, dataPos, out typeCode);
-            }
-
-            locator = new ResourceLocator(dataPos, ResourceLocator.CanCache(typeCode) ? value : null);
-            return value;
-        }
-
         #endregion
 
         #endregion
@@ -270,19 +488,81 @@ namespace KGySoft.Resources
 
         #region Public Methods
 
-        public override string? GetString(string name) => (string?)GetValueInternal(name, false, true, safeMode, cloneValues, resources, ref resourcesIgnoreCase);
+        public override string? GetString(string name) => (string?)GetValueInternal(name, false, true, safeMode, cloneValues);
 
-        public override string? GetString(string name, bool ignoreCase) => (string?)GetValueInternal(name, ignoreCase, true, safeMode, cloneValues, resources, ref resourcesIgnoreCase);
+        public override string? GetString(string name, bool ignoreCase) => (string?)GetValueInternal(name, ignoreCase, true, safeMode, cloneValues);
 
-        public override object? GetObject(string name) => GetValueInternal(name, false, false, safeMode, cloneValues, resources, ref resourcesIgnoreCase);
+        public override object? GetObject(string name) => GetValueInternal(name, false, false, safeMode, cloneValues);
 
-        public override object? GetObject(string name, bool ignoreCase) => GetValueInternal(name, ignoreCase, false, safeMode, cloneValues, resources, ref resourcesIgnoreCase);
+        public override object? GetObject(string name, bool ignoreCase) => GetValueInternal(name, ignoreCase, false, safeMode, cloneValues);
 
-        public override IDictionaryEnumerator GetEnumerator()
+        public override IDictionaryEnumerator GetEnumerator() => new CompiledResourceEnumerator(this);
+
+        #endregion
+
+        #region Internal Methods
+
+        internal object? GetValueInternal(string name, bool ignoreCase, bool isString, bool asSafe, bool cloneValue)
         {
-            if (resReader is not CompiledResourceReader reader)
-                return Throw.ObjectDisposedException<IDictionaryEnumerator>();
-            return reader.GetEnumeratorInternal();
+            StringKeyedDictionary<ResourceLocator>? data = resources;
+            if (data == null || resReader is not CompiledResourceReader reader)
+                return Throw.ObjectDisposedException<object>();
+            if (name == null!)
+                Throw.ArgumentNullException(Argument.name);
+
+            // Obtaining a reference to the resource entry if it exists. Unlike in the System version, we hash only once,
+            // lock only when the resource is not cached yet (or when initializing the case-insensitive cache), and we don't rely on the hashing algorithm.
+            // Loading the value this way also prevents changing the dictionary, so no InvalidOperationException is thrown from the enumerator.
+            ref ResourceLocator resEntry = ref data.TryGetValueRef(name, out bool found);
+            if (!found)
+            {
+                if (!ignoreCase)
+                    return null;
+
+                StringKeyedDictionary<ResourceLocator>? dataIgnoreCase = resourcesIgnoreCase;
+                if (dataIgnoreCase == null)
+                {
+                    InitResourcesIgnoreCase();
+                    dataIgnoreCase = resourcesIgnoreCase;
+                    if (dataIgnoreCase == null)
+                        return Throw.ObjectDisposedException<object>();
+
+                    resEntry = dataIgnoreCase.TryGetValueRef(name, out found);
+                    if (!found)
+                        return null;
+                }
+            }
+
+            // Here we have the resource entry, though it might not be loaded yet.
+            if (resEntry.Value == null)
+            {
+                // Loading the resource. NOTE: unlike in System version, we lock only for loading the resource data.
+                // We lock always on the case-sensitive cache, though the entry can belong to the case-insensitive one, which is alright.
+                lock (data.SyncRootInternal)
+                {
+                    // not null: lost race - though in worst case we might deserialize the resource twice, but the lock guarantees that we always store and return the first instance
+                    resEntry.Value ??= reader.LoadResource(name, resEntry.DataPosition);
+                }
+            }
+
+            Debug.Assert(resEntry.Value != null);
+            return resEntry.Value!.GetValueInternal(isString, asSafe, cloneValue);
+        }
+
+        internal bool ContainsResource(string name, bool ignoreCase)
+        {
+            if (resources is not StringKeyedDictionary<ResourceLocator> res)
+                return Throw.ObjectDisposedException<bool>();
+            if (res.ContainsKey(name))
+                return true;
+
+            if (!ignoreCase)
+                return false;
+
+            InitResourcesIgnoreCase();
+            if (resourcesIgnoreCase is not StringKeyedDictionary<ResourceLocator> resIgnoreCase)
+                return Throw.ObjectDisposedException<bool>();
+            return resIgnoreCase.ContainsKey(name);
         }
 
         #endregion
@@ -307,83 +587,35 @@ namespace KGySoft.Resources
 
         #region Private Methods
 
-        private object? GetValueInternal(string name, bool ignoreCase, bool isString, bool asSafe, bool cloneValue, StringKeyedDictionary<ResourceLocator>? data, ref StringKeyedDictionary<ResourceLocator>? dataCaseInsensitive)
+        private void InitResourcesIgnoreCase()
         {
-            if (data == null || resReader is not CompiledResourceReader reader)
-                return Throw.ObjectDisposedException<object>();
-            if (name == null!)
-                Throw.ArgumentNullException(Argument.name);
-
-            object? value;
-            ResourceLocator resEntry;
-
+            StringKeyedDictionary<ResourceLocator>? data = resources;
+            if (data == null)
+                Throw.ObjectDisposedException();
+            
             lock (data.SyncRootInternal)
             {
-                // Find the offset within the data section
-                int dataPos;
-                if (data.TryGetValue(name, out resEntry))
-                {
-                    value = resEntry.Value;
-                    if (value != null)
-                        return value;
+                // not null: lost race
+                if (resourcesIgnoreCase != null)
+                    return;
 
-                    // When data type cannot be cached
-                    dataPos = resEntry.DataPosition;
-                    return isString ? reader.LoadString(name, dataPos) : reader.LoadObject(name, dataPos);
-                }
+                // not using the collection constructor, because by ignoring the case we may have collisions
+                var dataIgnoreCase = new StringKeyedDictionary<ResourceLocator>(data.Count, true);
+                foreach (KeyValuePair<string, ResourceLocator> item in data)
+                    dataIgnoreCase[item.Key] = item.Value;
 
-                dataPos = reader.FindPosForResource(name);
-                if (dataPos >= 0)
-                {
-                    value = ReadValue(reader, name, dataPos, isString, out resEntry);
-                    data[name] = resEntry;
-                    return value;
-                }
+                resourcesIgnoreCase = dataIgnoreCase;
             }
-
-            if (!ignoreCase)
-            {
-                return null;
-            }
-
-            // We haven't found the particular resource we're looking for
-            // and may have to search for it in a case-insensitive way.
-            bool initialize = false;
-            if (dataCaseInsensitive == null)
-            {
-                dataCaseInsensitive = new StringKeyedDictionary<ResourceLocator>(StringSegmentComparer.OrdinalIgnoreCase);
-                initialize = true;
-            }
-
-            lock (dataCaseInsensitive.SyncRootInternal)
-            {
-                if (initialize)
-                {
-                    // TODO: make it work without en.DataPosition (Value should return a CompiledResourceDataNode)
-                    CompiledResourceReader.CompiledResourceEnumerator en = reader.GetEnumeratorInternal();
-                    while (en.MoveNext())
-                    {
-                        // The resource key must be read before the data position.
-                        string currentKey = (string)en.Key;
-                        ResourceLocator resLoc = new ResourceLocator(en.DataPosition, null);
-                        dataCaseInsensitive.Add(currentKey, resLoc);
-                    }
-                }
-
-                if (!dataCaseInsensitive.TryGetValue(name, out resEntry))
-                    return null;
-
-                if (resEntry.Value != null)
-                    return resEntry.Value;
-
-                value = ReadValue(reader, name, resEntry.DataPosition, isString, out resEntry);
-
-                if (resEntry.Value != null)
-                    dataCaseInsensitive[name] = resEntry;
-            }
-
-            return value;
         }
+
+        #endregion
+
+        #region Explicitly Implemented Interface Methods
+
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+
+        object? IResourceSetInternal.GetResource(string name, bool ignoreCase, bool isString, bool asSafe, bool cloneValue)
+            => GetValueInternal(name, ignoreCase, isString, asSafe, cloneValue);
 
         #endregion
 
