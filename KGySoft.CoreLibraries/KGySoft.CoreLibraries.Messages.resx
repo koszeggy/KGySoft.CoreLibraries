@@ -525,7 +525,7 @@ Hit rate: {8:P2}</value>
     <value>The deserialized value was null, which cannot be cast to {0}.</value>
   </data>
   <data name="Serialization_UnexpectedResultFormat" xml:space="preserve">
-    <value>The type of the result is expected to be {0} but it was {1}.</value>
+    <value>The type of the result is expected to be {0}, but it was {1}.</value>
   </data>
   <data name="Serialization_UnexpectedTypeSafeFormat" xml:space="preserve">
     <value>Unexpected type name in safe mode: {0}.</value>
@@ -1093,7 +1093,7 @@ If the collection has an initializer constructor, then using XmlSerializer.Seria
     <value>Compiled resource set version '{0}' is not supported.</value>
   </data>
   <data name="Resources_TypeMismatchFormat" xml:space="preserve">
-    <value>The type of resource '{0}' expected to be {1}, but it was {2}.</value>
+    <value>The type of resource '{0}' is expected to be {1}, but it was {2}.</value>
   </data>
   <data name="Resources_TypeResolverInSafeModeNotSupported" xml:space="preserve">
     <value>In safe mode it is not supported to resolve types by a type resolution service.</value>

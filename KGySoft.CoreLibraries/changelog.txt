@@ -93,6 +93,7 @@
   + Supporting the NFloat type natively in non-compatible mode (.NET 6.0 and above)
   + Supporting the BFloat16 type natively in non-compatible mode (.NET 11.0 and above)
   + Supporting the Decimal32, Decimal64 and Decima128 types natively in non-compatible mode (.NET 11.0 and above)
+  - GetValueSafe(Type, bool) method: The expectedType parameter is validated even when the value was already cached.
 
 - KGySoft.Security.Cryptography namespace:
 ==========================================

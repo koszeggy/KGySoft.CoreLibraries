@@ -561,7 +561,7 @@ namespace KGySoft.Resources
         public string? AssemblyAliasValue => nodeInfo?.AssemblyAliasValue;
 
         /// <summary>
-        /// Gets the type information as <see cref="string"/> as it is stored in the source .resx file. It can be either an assembly qualified name,
+        /// Gets the type information as <see cref="string">string</see> as it is stored in the source .resx file. It can be either an assembly qualified name,
         /// or a type name with or without an assembly alias name. If <see cref="AssemblyAliasValue"/> is not <see langword="null"/>, this property value
         /// contains an assembly alias name. The property returns <see langword="null"/>, if the <c>type</c> attribute is not defined in the .resx file.
         /// If the resource does not contain the .resx information (that is, if the <see cref="ResXDataNode"/> was created from an object or the raw .resx data was removed on a <see cref="GetValue">GetValue</see> call), then this property returns <see langword="null"/>.
@@ -575,7 +575,7 @@ namespace KGySoft.Resources
         public string? MimeType => nodeInfo?.MimeType;
 
         /// <summary>
-        /// Gets the raw value data as <see cref="string"/> as it was stored in the source .resx file.
+        /// Gets the raw value data as <see cref="string">string</see> as it was stored in the source .resx file.
         /// If the resource does not contain the .resx information (that is, if the <see cref="ResXDataNode"/> was created from an object or the raw .resx data was removed on a <see cref="GetValue">GetValue</see> call), then this property returns <see langword="null"/>.
         /// </summary>
         public string? ValueData => nodeInfo?.ValueData;
@@ -1072,18 +1072,18 @@ namespace KGySoft.Resources
         /// </remarks>
         [UnconditionalSuppressMessage("TrimAnalysis", "IL2026:RequiresUnreferencedCode", Justification = "In safe mode without an expected type no unreferenced code is required.")]
         [UnconditionalSuppressMessage("TrimAnalysis", "IL3050:RequiresDynamicCode", Justification = "In safe mode without an expected type no dynamic code is required.")]
-        public object? GetValueSafe(bool cleanupRawData = false)
-            => DoGetValue(null, null, cleanupRawData, true);
+        public object? GetValueSafe(bool cleanupRawData = false) => DoGetValue(null, null, cleanupRawData, true);
 
         /// <summary>
         /// Retrieves the object that is stored by this node, specifying the expected type of the result.
         /// </summary>
         /// <returns>The object that corresponds to the stored value.</returns>
-        /// <param name="expectedType">The expected type of the result. Can be <see langword="null"/> if the result is a natively supported type
+        /// <param name="expectedType">The expected type of the result. Can be <see langword="null"/> if the result is a natively supported type,
         /// or the result is already cached in this <see cref="ResXDataNode"/> instance.</param>
         /// <param name="cleanupRawData"><see langword="true"/> to free the underlying XML data once the value is deserialized; otherwise, <see langword="false"/>. This parameter is optional.
         /// <br/>Default value: <see langword="false"/>.</param>
         /// <exception cref="TypeLoadException">The corresponding type or its container assembly could not be loaded.</exception>
+        /// <exception cref="ArgumentException"><paramref name="expectedType"/> is not <see langword="null"/>, and the actual type of the resource is not <paramref name="expectedType"/>.</exception>
         /// <exception cref="SerializationException">An error occurred during the binary deserialization of the resource.</exception>
         /// <exception cref="FileNotFoundException">The resource is a file reference and the referenced file cannot be found.</exception>
         /// <exception cref="NotSupportedException">Unsupported MIME type or an appropriate type converter is not available.
@@ -1100,7 +1100,12 @@ namespace KGySoft.Resources
         [RequiresDynamicCode(ResXCommon.RequiresDynamicCodeMessage)]
         [RequiresUnreferencedCode(ResXCommon.RequiresUnreferencedCodeMessage)]
         public object? GetValueSafe([DynamicallyAccessedMembers(BinarySerializer.NeededMembers)]Type? expectedType, bool cleanupRawData = false)
-            => DoGetValue(null, null, cleanupRawData, true, expectedType);
+        {
+            object? result = DoGetValue(null, null, cleanupRawData, true, expectedType);
+            if (result is not null && expectedType?.CanAcceptValue(result) == false)
+                Throw.ArgumentException(Res.ResourcesTypeMismatch(Name, expectedType, result.GetType()));
+            return result;
+        }
 
         /// <summary>
         /// Retrieves the object that is stored by this node, specifying the expected type of the result.
@@ -1112,6 +1117,7 @@ namespace KGySoft.Resources
         /// <param name="cleanupRawData"><see langword="true"/> to free the underlying XML data once the value is deserialized; otherwise, <see langword="false"/>. This parameter is optional.
         /// <br/>Default value: <see langword="false"/>.</param>
         /// <exception cref="TypeLoadException">The corresponding type or its container assembly could not be loaded.</exception>
+        /// <exception cref="ArgumentException">The actual type of the resource is not <typeparamref name="T"/>.</exception>
         /// <exception cref="SerializationException">An error occurred during the binary deserialization of the resource.</exception>
         /// <exception cref="FileNotFoundException">The resource is a file reference and the referenced file cannot be found.</exception>
         /// <exception cref="NotSupportedException">Unsupported MIME type or an appropriate type converter is not available.
@@ -1133,10 +1139,10 @@ namespace KGySoft.Resources
             if (result is null)
             {
                 if (typeof(T).IsValueType && !typeof(T).IsNullable())
-                    Throw.SerializationException(Res.SerializationNonNullResultExpected(typeof(T)));
+                    Throw.ArgumentException(Res.SerializationNonNullResultExpected(typeof(T)));
             }
             else if (result is not T)
-                Throw.SerializationException(Res.SerializationUnexpectedResult(typeof(T), result.GetType()));
+                Throw.ArgumentException(Res.ResourcesTypeMismatch(Name, typeof(T), result.GetType()));
 
             return (T?)result;
         }

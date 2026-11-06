@@ -1225,8 +1225,8 @@ namespace KGySoft
 
         /// <summary>Compiled resource set version '{0}' is not supported.</summary>
         internal static string ResourcesCompiledSetVersionNotSupported(int version) => Get("Resources_CompiledSetVersionNotSupportedFormat", version);
-        
-        /// <summary>The type of resource '{0}' expected to be {1}, but it was {2}.</summary>
+
+        /// <summary>The type of resource '{0}' is expected to be {1}, but it was {2}.</summary>
         internal static string ResourcesTypeMismatch(string name, Type expected, Type actual) => Get("Resources_TypeMismatchFormat", name, expected.GetName(TypeNameKind.LongName), actual.GetName(TypeNameKind.LongName));
 
         #endregion
@@ -1242,7 +1242,7 @@ namespace KGySoft
         /// <summary>The deserialized value was null, which cannot be cast to {0}.</summary>
         internal static string SerializationNonNullResultExpected(Type type) => Get("Serialization_NonNullResultExpectedFormat", type.GetName(TypeNameKind.LongName));
 
-        /// <summary>The type of the result is expected to be {0} but it was {1}.</summary>
+        /// <summary>The type of the result is expected to be {0}, but it was {1}.</summary>
         internal static string SerializationUnexpectedResult(Type expectedType, Type actualType) => Get("Serialization_UnexpectedResultFormat", expectedType.GetName(TypeNameKind.LongName), actualType.GetName(TypeNameKind.LongName));
 
         /// <summary>The type of the result is expected to be {0} but it was {1}.</summary>
