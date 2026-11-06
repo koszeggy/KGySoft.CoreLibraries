@@ -143,7 +143,7 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
             Console.WriteLine($"{resName} ({manager.Source})");
             AssertThrows<InvalidOperationException>(() => manager.GetString(resName, inv));
 
-            // but in safe mode they succeed - the content is different though: ToString vs. raw XML content
+            // but in safe mode they succeed - the content is different though: ToString vs. raw XML/TypeName content
             manager.SafeMode = true;
             manager.Source = ResourceManagerSources.CompiledOnly;
             Console.WriteLine($"{resName} ({manager.Source})");
@@ -458,7 +458,7 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
             Assert.AreSame(rsInv, manager.GetResourceSet(huHU, loadIfExists: false, tryParents: true));
 
             // now the hu branch is up-to-date but en-GB has unloaded parents because en actually exists but not loaded
-            var resourceSets = (StringKeyedDictionary<ResourceSet>)Reflector.GetField(manager, "resourceSets");
+            var resourceSets = (StringKeyedDictionary<IResourceSetInternal>)Reflector.GetField(manager, "resourceSets");
             int sets = resourceSets.Count;
 
             // "loading" hu does not change anything, since it is up-to date
@@ -483,7 +483,7 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
             rsInv = manager.GetResourceSet(inv, loadIfExists: true, tryParents: false);
             Assert.AreSame(rsInv, manager.GetResourceSet(en, loadIfExists: false, tryParents: true));
             Assert.AreSame(rsInv, manager.GetResourceSet(hu, loadIfExists: true, tryParents: true));
-            resourceSets = (StringKeyedDictionary<ResourceSet>)Reflector.GetField(manager, "resourceSets");
+            resourceSets = (StringKeyedDictionary<IResourceSetInternal>)Reflector.GetField(manager, "resourceSets");
             sets = resourceSets.Count;
 
             // accessing en-GB will replace en proxy and returns that for en-GB

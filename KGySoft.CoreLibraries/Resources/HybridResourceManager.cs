@@ -251,7 +251,7 @@ namespace KGySoft.Resources
         /// <summary>
         /// Represents a cached resource set for a child culture, which might be replaced later.
         /// </summary>
-        private sealed class ProxyResourceSet : ResourceSet
+        private sealed class ProxyResourceSet : ResourceSet, IResourceSetInternal
         {
             #region Constants
 
@@ -270,7 +270,7 @@ namespace KGySoft.Resources
             /// <summary>
             /// Gets the wrapped resource set. This is always a parent of the represented resource set.
             /// </summary>
-            internal ResourceSet WrappedResourceSet { get; }
+            internal IResourceSetInternal WrappedResourceSet { get; }
 
             /// <summary>
             /// Gets the culture of the wrapped resource set
@@ -283,11 +283,16 @@ namespace KGySoft.Resources
                 set => hierarchyLoaded = value;
             }
 
+            // ReSharper disable ValueParameterNotUsed
+            bool IResourceSetInternal.SafeMode { set => Throw.InternalError(errorMessage); }
+            bool IResourceSetInternal.CloneValues { set => Throw.InternalError(errorMessage); }
+            // ReSharper restore ValueParameterNotUsed
+
             #endregion
 
             #region Constructors
 
-            internal ProxyResourceSet(ResourceSet toWrap, CultureInfo wrappedCulture, bool hierarchyLoaded)
+            internal ProxyResourceSet(IResourceSetInternal toWrap, CultureInfo wrappedCulture, bool hierarchyLoaded)
             {
                 WrappedResourceSet = toWrap;
                 WrappedCulture = wrappedCulture;
@@ -303,6 +308,7 @@ namespace KGySoft.Resources
             public override string GetString(string name) => Throw.InternalError<string>(errorMessage);
             public override string GetString(string name, bool ignoreCase) => Throw.InternalError<string>(errorMessage);
             public override IDictionaryEnumerator GetEnumerator() => Throw.InternalError<IDictionaryEnumerator>(errorMessage);
+            public object GetResource(string name, bool ignoreCase, bool isString, bool asSafe, bool cloneValue) => Throw.InternalError<object>(errorMessage);
 
             #endregion
         }
@@ -320,7 +326,7 @@ namespace KGySoft.Resources
             internal bool TryParents;
             internal bool ForceExpandoResult;
 
-            internal ResourceSet? Result;
+            internal IResourceSetInternal? Result;
             internal bool ResourceFound;
             internal ProxyResourceSet? Proxy;
             internal CultureInfo? FoundCultureToAdd;
@@ -343,13 +349,13 @@ namespace KGySoft.Resources
         private ResourceManagerSources source = ResourceManagerSources.CompiledAndResX;
         private bool throwException = true;
 
-        private StringKeyedDictionary<ResourceSet>? resourceSets;
+        private StringKeyedDictionary<IResourceSetInternal>? resourceSets;
 
         /// <summary>
         /// The lastly used resource set. Unlike in base, this is not necessarily the resource set in which a result
         /// has been found but the resource set was requested last time. In cases there are different this method performs usually better.
         /// </summary>
-        private KeyValuePair<string, ResourceSet?> lastUsedResourceSet;
+        private KeyValuePair<string, IResourceSetInternal?> lastUsedResourceSet;
 
         private Version? satelliteContractVersion;
 
@@ -587,14 +593,16 @@ namespace KGySoft.Resources
         #region Static Methods
 
         [return:NotNullIfNotNull(nameof(rs))]
-        private protected static ResourceSet? Unwrap(ResourceSet? rs)
-            => rs == null ? null
-                : rs is ProxyResourceSet proxy ? proxy.WrappedResourceSet
-                : rs;
+        private protected static IResourceSetInternal? Unwrap(IResourceSetInternal? rs) => rs switch
+        {
+            null => null,
+            ProxyResourceSet proxy => proxy.WrappedResourceSet,
+            _ => rs
+        };
 
-        private protected static bool IsProxy(ResourceSet? rs) => rs is ProxyResourceSet;
+        private protected static bool IsProxy(IResourceSetInternal? rs) => rs is ProxyResourceSet;
 
-        private protected static CultureInfo GetWrappedCulture(ResourceSet proxy)
+        private protected static CultureInfo GetWrappedCulture(IResourceSetInternal proxy)
         {
             Debug.Assert(proxy is ProxyResourceSet);
             return ((ProxyResourceSet)proxy).WrappedCulture;
@@ -790,17 +798,16 @@ namespace KGySoft.Resources
         public override ResourceSet? GetResourceSet(CultureInfo culture, bool loadIfExists, bool tryParents)
         {
             // base implementation must not be called because it wants to open main assembly in case of invariant culture
-            ResourceSet? result = Unwrap(InternalGetResourceSet(culture, loadIfExists ? ResourceSetRetrieval.LoadIfExists : ResourceSetRetrieval.GetIfAlreadyLoaded, tryParents, false));
+            IResourceSetInternal? result = Unwrap(InternalGetResourceSet(culture, loadIfExists ? ResourceSetRetrieval.LoadIfExists : ResourceSetRetrieval.GetIfAlreadyLoaded, tryParents, false));
 
-            // These properties are never taken from the stored sets so setting them only when an IExpandoResourceSet instance is returned.
-            // It does not matter if they are changed by the user.
-            if (result is IExpandoResourceSet expandoRs)
+            // These properties are never taken from the stored sets so setting them only when a resource set is returned. It does not matter if they are changed by the user.
+            if (result is not null)
             {
-                expandoRs.SafeMode = SafeMode;
-                expandoRs.CloneValues = CloneValues;
+                result.SafeMode = SafeMode;
+                result.CloneValues = CloneValues;
             }
 
-            return result;
+            return (ResourceSet?)result;
         }
 
         /// <summary>
@@ -1127,7 +1134,7 @@ namespace KGySoft.Resources
         protected override ResourceSet? InternalGetResourceSet(CultureInfo culture, bool loadIfExists, bool tryParents)
         {
             Debug.Assert(!ReferenceEquals(Assembly.GetCallingAssembly(), Assembly.GetExecutingAssembly()), "InternalGetResourceSet is called from CoreLibraries assembly.");
-            return Unwrap(InternalGetResourceSet(culture, loadIfExists ? ResourceSetRetrieval.LoadIfExists : ResourceSetRetrieval.GetIfAlreadyLoaded, tryParents, false));
+            return (ResourceSet?)Unwrap(InternalGetResourceSet(culture, loadIfExists ? ResourceSetRetrieval.LoadIfExists : ResourceSetRetrieval.GetIfAlreadyLoaded, tryParents, false));
         }
 
         /// <summary>
@@ -1174,7 +1181,7 @@ namespace KGySoft.Resources
         private protected bool IsNonProxyLoaded(CultureInfo culture)
         {
             lock (SyncRoot)
-                return resourceSets != null && resourceSets.TryGetValue(culture.Name, out ResourceSet? rs) && rs is not ProxyResourceSet;
+                return resourceSets != null && resourceSets.TryGetValue(culture.Name, out IResourceSetInternal? rs) && rs is not ProxyResourceSet;
         }
 
         /// <summary>
@@ -1192,14 +1199,14 @@ namespace KGySoft.Resources
         private protected bool IsExpandoExists(CultureInfo culture)
         {
             lock (SyncRoot)
-                return resourceSets != null && resourceSets.TryGetValue(culture.Name, out ResourceSet? rs) && rs is IExpandoResourceSet;
+                return resourceSets != null && resourceSets.TryGetValue(culture.Name, out IResourceSetInternal? rs) && rs is IExpandoResourceSet;
         }
 
         [RequiresDynamicCode("GetResourceFromAny, matters in unsafe mode only")]
         [RequiresUnreferencedCode("GetResourceFromAny, matters in unsafe mode only")]
-        private protected ResourceSet? TryGetFromCachedResourceSet(string name, CultureInfo culture, bool isString, bool cloneValue, bool safeMode, out object? value)
+        private protected IResourceSetInternal? TryGetFromCachedResourceSet(string name, CultureInfo culture, bool isString, bool cloneValue, bool safeMode, out object? value)
         {
-            ResourceSet? cachedRs = GetFirstResourceSet(culture);
+            IResourceSetInternal? cachedRs = GetFirstResourceSet(culture);
             if (cachedRs == null)
             {
                 value = null;
@@ -1210,23 +1217,17 @@ namespace KGySoft.Resources
             return cachedRs;
         }
 
-        /// <summary>
-        /// Updates last used ResourceSet
-        /// </summary>
-        private protected void SetCache(CultureInfo culture, ResourceSet? rs)
+        private protected void SetCache(CultureInfo culture, IResourceSetInternal? rs)
         {
             lock (SyncRoot)
-                lastUsedResourceSet = new KeyValuePair<string, ResourceSet?>(culture.Name, rs);
+                lastUsedResourceSet = new KeyValuePair<string, IResourceSetInternal?>(culture.Name, rs);
         }
 
-        [RequiresDynamicCode("IExpandoResourceSetInternal.GetResource, matters in unsafe mode only")]
-        [RequiresUnreferencedCode("IExpandoResourceSetInternal.GetResource, matters in unsafe mode only")]
-        private protected object? GetResourceFromAny(ResourceSet rs, string name, bool isString, bool cloneValue, bool safeMode)
+        [RequiresDynamicCode("IResourceSetInternal.GetResource, matters in unsafe mode only")]
+        [RequiresUnreferencedCode("IResourceSetInternal.GetResource, matters in unsafe mode only")]
+        private protected object? GetResourceFromAny(IResourceSetInternal rs, string name, bool isString, bool cloneValue, bool safeMode)
         {
-            ResourceSet realRs = Unwrap(rs);
-            object? result = realRs is IExpandoResourceSetInternal expandoRs
-                ? expandoRs.GetResource(name, IgnoreCase, isString, safeMode, cloneValue)
-                : realRs.GetObject(name, IgnoreCase);
+            object? result = Unwrap(rs).GetResource(name, IgnoreCase, isString, safeMode, cloneValue);
 
             if (result == null)
                 return null;
@@ -1248,7 +1249,7 @@ namespace KGySoft.Resources
         /// </summary>
         /// <param name="proxy">The found proxy</param>
         /// <param name="culture">The requested culture</param>
-        private protected virtual bool IsCachedProxyAccepted(ResourceSet proxy, CultureInfo culture)
+        private protected virtual bool IsCachedProxyAccepted(IResourceSetInternal proxy, CultureInfo culture)
             // In HRM proxy is accepted only if hierarchy is loaded. This is ok because GetFirstResourceSet is called only from
             // methods, which call InternalGetResourceSet with LoadIfExists
             => ((ProxyResourceSet)proxy).HierarchyLoaded;
@@ -1257,7 +1258,7 @@ namespace KGySoft.Resources
         /// Warning: It CAN return a proxy
         /// </summary>
         [SuppressMessage("Microsoft.Maintainability", "CA1502:AvoidExcessiveComplexity", Justification = "False alarm, the new analyzer includes the complexity of local methods.")]
-        private protected ResourceSet? InternalGetResourceSet(CultureInfo culture, ResourceSetRetrieval behavior, bool tryParents, bool forceExpandoResult)
+        private protected IResourceSetInternal? InternalGetResourceSet(CultureInfo culture, ResourceSetRetrieval behavior, bool tryParents, bool forceExpandoResult)
         {
             #region Local Methods to reduce complexity
 
@@ -1311,12 +1312,12 @@ namespace KGySoft.Resources
                                 // The hierarchy is now up-to-date. Creating the possible missing proxies and returning the one for the requested culture
                                 lock (SyncRoot)
                                 {
-                                    ResourceSet toWrap = ctx.Result!;
+                                    IResourceSetInternal toWrap = ctx.Result!;
                                     ctx.Result = null;
                                     foreach (CultureInfo updateCultureInfo in ctx.FallbackManager)
                                     {
                                         // We have found again the first context.Proxy in the hierarchy. This is now up-to-date for sure so returning.
-                                        if (resourceSets!.TryGetValue(updateCultureInfo.Name, out ResourceSet? rs))
+                                        if (resourceSets!.TryGetValue(updateCultureInfo.Name, out IResourceSetInternal? rs))
                                         {
                                             Debug.Assert(rs is ProxyResourceSet, "A context.Proxy is expected to be found here.");
                                             ctx.Result ??= rs;
@@ -1324,7 +1325,7 @@ namespace KGySoft.Resources
                                         }
 
                                         // There is at least one non-existing key (most specific elements in the hierarchy): new context.Proxy creation is needed
-                                        ResourceSet newProxy = new ProxyResourceSet(toWrap, ctx.FoundProxyCulture, ctx.Behavior == ResourceSetRetrieval.LoadIfExists);
+                                        IResourceSetInternal newProxy = new ProxyResourceSet(toWrap, ctx.FoundProxyCulture, ctx.Behavior == ResourceSetRetrieval.LoadIfExists);
                                         AddResourceSet(updateCultureInfo.Name, ref newProxy);
                                         ctx.Result ??= newProxy;
                                     }
@@ -1362,7 +1363,7 @@ namespace KGySoft.Resources
                         resx = resxResources.GetResXResourceSet(currentCultureInfo, ctx.Behavior, false);
 
                     // from assemblies
-                    ResourceSet? compiled = null;
+                    CompiledResourceSet? compiled = null;
                     if (source != ResourceManagerSources.ResXOnly && ctx.Behavior != ResourceSetRetrieval.GetIfAlreadyLoaded)
                     {
                         // otherwise, disposed state is checked by ResXResourceSet
@@ -1388,7 +1389,7 @@ namespace KGySoft.Resources
                         // single result - no merge is needed, unless expando is forced and context.Result is compiled
                         if (resx == null || compiled == null)
                         {
-                            ctx.Result = (ResourceSet?)resx ?? compiled;
+                            ctx.Result = (IResourceSetInternal?)resx ?? compiled;
 
                             if (!ctx.ForceExpandoResult)
                                 break;
@@ -1495,7 +1496,7 @@ namespace KGySoft.Resources
 
             lock (SyncRoot)
             {
-                ResourceSet? toReturn = null;
+                IResourceSetInternal? toReturn = null;
 
                 // we replace a context.Proxy: we must delete proxies, which are children of the found resource.
                 if (context.FoundProxyCulture != null && resourceSets != null)
@@ -1523,7 +1524,7 @@ namespace KGySoft.Resources
                         break;
                     }
 
-                    ResourceSet newProxy = new ProxyResourceSet(context.Result!, context.FoundCultureToAdd, behavior == ResourceSetRetrieval.LoadIfExists);
+                    IResourceSetInternal newProxy = new ProxyResourceSet(context.Result!, context.FoundCultureToAdd, behavior == ResourceSetRetrieval.LoadIfExists);
                     AddResourceSet(updateCultureInfo.Name, ref newProxy);
                     toReturn ??= newProxy;
                 }
@@ -1540,7 +1541,7 @@ namespace KGySoft.Resources
                 Throw.ArgumentNullException(Argument.name);
 
             culture ??= CultureInfo.CurrentUICulture;
-            ResourceSet? seen = Unwrap(TryGetFromCachedResourceSet(name, culture, isString, cloneValue, safeMode, out object? value));
+            IResourceSetInternal? seen = Unwrap(TryGetFromCachedResourceSet(name, culture, isString, cloneValue, safeMode, out object? value));
 
             // There is a result, or a stored null is returned from invariant
             if (value != null
@@ -1555,15 +1556,15 @@ namespace KGySoft.Resources
             // the inner one can return an existing resource set without the searched resource, in which case here is
             // the fallback to the parent resource.
             ResourceFallbackManager mgr = new ResourceFallbackManager(culture, NeutralResourcesCulture, true);
-            ResourceSet? toCache = null;
+            IResourceSetInternal? toCache = null;
             foreach (CultureInfo currentCulture in mgr)
             {
-                ResourceSet? rs = InternalGetResourceSet(currentCulture, ResourceSetRetrieval.LoadIfExists, true, false);
+                IResourceSetInternal? rs = InternalGetResourceSet(currentCulture, ResourceSetRetrieval.LoadIfExists, true, false);
                 if (rs == null)
                     return null;
 
                 // we have already checked this resource
-                ResourceSet unwrapped = Unwrap(rs);
+                IResourceSetInternal unwrapped = Unwrap(rs);
                 if (unwrapped == seen)
                     continue;
 
@@ -1572,7 +1573,7 @@ namespace KGySoft.Resources
                 if (value != null)
                 {
                     lock (SyncRoot)
-                        lastUsedResourceSet = new KeyValuePair<string, ResourceSet?>(culture.Name, toCache);
+                        lastUsedResourceSet = new KeyValuePair<string, IResourceSetInternal?>(culture.Name, toCache);
                     return value;
                 }
 
@@ -1591,11 +1592,11 @@ namespace KGySoft.Resources
         /// so the resource set for the culture itself.
         /// Warning: it CAN return a proxy
         /// </summary>
-        private ResourceSet? GetFirstResourceSet(CultureInfo culture)
+        private IResourceSetInternal? GetFirstResourceSet(CultureInfo culture)
         {
             lock (SyncRoot)
             {
-                ResourceSet? rs;
+                IResourceSetInternal? rs;
                 ProxyResourceSet? proxy;
                 if (culture.Name == lastUsedResourceSet.Key)
                 {
@@ -1620,7 +1621,7 @@ namespace KGySoft.Resources
                     return null;
 
                 // update the cache with the most recent ResourceSet
-                lastUsedResourceSet = new KeyValuePair<string, ResourceSet?>(culture.Name, rs);
+                lastUsedResourceSet = new KeyValuePair<string, IResourceSetInternal?>(culture.Name, rs);
                 return rs;
             }
         }
@@ -1704,7 +1705,7 @@ namespace KGySoft.Resources
             // Returning compiled resource only, it will be combined in the caller if needed, and then a final race condition will be checked.
             lock (SyncRoot)
             {
-                if (resourceSets?.TryGetValue(culture.Name, out ResourceSet? rs) == true
+                if (resourceSets?.TryGetValue(culture.Name, out IResourceSetInternal? rs) == true
                     && ((rs as ProxyResourceSet)?.WrappedResourceSet ?? rs) is CompiledResourceSet compiledResourceSet)
                 {
                     return compiledResourceSet;
@@ -1727,14 +1728,14 @@ namespace KGySoft.Resources
             }
         }
 
-        private void AddResourceSet(string cultureName, ref ResourceSet rs)
+        private void AddResourceSet(string cultureName, ref IResourceSetInternal rs)
         {
             // InternalGetResourceSet is both recursive and reentrant -
             // assembly load callbacks in particular are a way we can call
             // back into the ResourceManager in unexpectedly on the same thread.
             if (resourceSets == null)
-                resourceSets = new StringKeyedDictionary<ResourceSet> { { cultureName, rs } };
-            else if (resourceSets.TryGetValue(cultureName, out ResourceSet? lostRace))
+                resourceSets = new StringKeyedDictionary<IResourceSetInternal> { { cultureName, rs } };
+            else if (resourceSets.TryGetValue(cultureName, out IResourceSetInternal? lostRace))
             {
                 if (!ReferenceEquals(lostRace, rs))
                 {

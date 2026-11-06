@@ -532,8 +532,8 @@ namespace KGySoft.Resources
             internal AutoAppendOptions Options;
 
             internal object? Result;
-            internal ResourceSet? CheckedResource;
-            internal ResourceSet? ToCache;
+            internal IResourceSetInternal? CheckedResource;
+            internal IResourceSetInternal? ToCache;
             internal Stack<IExpandoResourceSet>? ToMerge;
 
             #endregion
@@ -786,12 +786,13 @@ namespace KGySoft.Resources
 #endif
         [UnconditionalSuppressMessage("TrimAnalysis", "IL2026:RequiresUnreferencedCode", Justification = "asSafe is true in GetResource")]
         [UnconditionalSuppressMessage("TrimAnalysis", "IL3050:RequiresDynamicCode", Justification = "asSafe is true in GetResource")]
-        private static void ToDictionary(ResourceSet source, StringKeyedDictionary<object?> target)
+        private static void ToDictionary(IResourceSetInternal source, StringKeyedDictionary<object?> target)
         {
             IDictionaryEnumerator enumerator = source.GetEnumerator();
-            if (source is IExpandoResourceSetInternal expandoResourceSet)
+            if (source is IResourceSetInternal expandoResourceSet)
             {
-                // when merging resource sets, always cloning the values because they meant to be different (and when loading from file later they will be)
+                // When merging resource sets, always cloning the values because they meant to be different ResXDataNode instances.
+                // For CompiledResourceSets a CompiledResourceItem is set, which ignores cloneValue if asSafe is true.
                 while (enumerator.MoveNext())
                 {
                     string key = (string)enumerator.Key;
@@ -868,7 +869,7 @@ namespace KGySoft.Resources
             if (rebuildSource)
             {
                 source.Clear();
-                ToDictionary((ResourceSet)target, source);
+                ToDictionary((IResourceSetInternal)target, source);
             }
         }
 
@@ -1170,7 +1171,7 @@ namespace KGySoft.Resources
             if (!IsAppendPossible(culture, AutoAppend))
                 return;
 
-            ResourceSet? invariantSet = InternalGetResourceSet(CultureInfo.InvariantCulture, ResourceSetRetrieval.LoadIfExists, false, false);
+            IResourceSetInternal? invariantSet = InternalGetResourceSet(CultureInfo.InvariantCulture, ResourceSetRetrieval.LoadIfExists, false, false);
             if (invariantSet == null)
                 return;
 
@@ -1294,7 +1295,7 @@ namespace KGySoft.Resources
             Debug.Assert(!ReferenceEquals(Assembly.GetCallingAssembly(), Assembly.GetExecutingAssembly()), "InternalGetResourceSet is called from Libraries assembly.");
             ReviseCanAcceptProxy(culture, loadIfExists ? ResourceSetRetrieval.LoadIfExists : ResourceSetRetrieval.GetIfAlreadyLoaded, tryParents);
 
-            return Unwrap(InternalGetResourceSet(culture, loadIfExists ? ResourceSetRetrieval.LoadIfExists : ResourceSetRetrieval.GetIfAlreadyLoaded, tryParents, false));
+            return (ResourceSet?)Unwrap(InternalGetResourceSet(culture, loadIfExists ? ResourceSetRetrieval.LoadIfExists : ResourceSetRetrieval.GetIfAlreadyLoaded, tryParents, false));
         }
 
         #endregion
@@ -1319,7 +1320,7 @@ namespace KGySoft.Resources
         /// </summary>
         /// <param name="proxy">The found proxy</param>
         /// <param name="culture">The requested culture</param>
-        private protected override bool IsCachedProxyAccepted(ResourceSet proxy, CultureInfo culture)
+        private protected override bool IsCachedProxyAccepted(IResourceSetInternal proxy, CultureInfo culture)
         {
             // if invariant culture is requested, this method should not be reached
             Debug.Assert(!Equals(culture, CultureInfo.InvariantCulture), "There should be no proxy for the invariant culture");
@@ -1399,7 +1400,7 @@ namespace KGySoft.Resources
                     // using tryParents only if invariant is requested without appending so the exception can come from the base
                     bool tryParents = ReferenceEquals(currentCulture, CultureInfo.InvariantCulture)
                         && (ctx.Options & AutoAppendOptions.AddUnknownToInvariantCulture) == AutoAppendOptions.None;
-                    ResourceSet? rs = InternalGetResourceSet(currentCulture, isMergeNeeded ? ResourceSetRetrieval.CreateIfNotExists : ResourceSetRetrieval.LoadIfExists, tryParents, isMergeNeeded);
+                    IResourceSetInternal? rs = InternalGetResourceSet(currentCulture, isMergeNeeded ? ResourceSetRetrieval.CreateIfNotExists : ResourceSetRetrieval.LoadIfExists, tryParents, isMergeNeeded);
                     var rsExpando = rs as IExpandoResourceSet;
 
                     // Proxies are considered only at TryGetFromCachedResourceSet.
@@ -1498,7 +1499,7 @@ namespace KGySoft.Resources
                 {
                     SetCache(culture, context.ToCache
                         ?? (Equals(culture, CultureInfo.InvariantCulture)
-                            ? (ResourceSet)inv
+                            ? (IResourceSetInternal)inv
                             : InternalGetResourceSet(culture, ResourceSetRetrieval.LoadIfExists, true, false)));
                     return context.Result;
                 }
@@ -1752,7 +1753,7 @@ namespace KGySoft.Resources
                 // tryParents is always true in callers; otherwise, there would be no merge.
                 bool tryParents = ThrowException && ReferenceEquals(context.ToMerge.Peek().Key, CultureInfo.InvariantCulture)
                     && (context.Options & AutoAppendOptions.AddUnknownToInvariantCulture) == AutoAppendOptions.None;
-                ResourceSet? rs = InternalGetResourceSet(context.ToMerge.Peek().Key, ResourceSetRetrieval.LoadIfExists, tryParents, false);
+                IResourceSetInternal? rs = InternalGetResourceSet(context.ToMerge.Peek().Key, ResourceSetRetrieval.LoadIfExists, tryParents, false);
                 Debug.Assert(rs != null || ReferenceEquals(context.ToMerge.Peek().Key, CultureInfo.InvariantCulture), "A merged culture is expected to be exist. Only invariant can be missing.");
                 Debug.Assert(rs == null || IsNonProxyLoaded(context.ToMerge.Peek().Key), "The base culture for merge should not be a proxy");
 
@@ -1767,7 +1768,7 @@ namespace KGySoft.Resources
                 do
                 {
                     current = context.ToMerge.Pop();
-                    ResourceSet? rsTarget = InternalGetResourceSet(current.Key,
+                    IResourceSetInternal? rsTarget = InternalGetResourceSet(current.Key,
                         behavior == ResourceSetRetrieval.CreateIfNotExists && current.Value
                             ? ResourceSetRetrieval.CreateIfNotExists
                             : ResourceSetRetrieval.LoadIfExists, false, current.Value);

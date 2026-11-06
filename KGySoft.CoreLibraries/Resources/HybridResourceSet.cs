@@ -55,13 +55,11 @@ namespace KGySoft.Resources
             #region Fields
 
             private readonly int version;
-            private readonly HybridResourceSet owner;
             private readonly ResXResourceEnumerator resxEnumerator;
             private readonly IDictionaryEnumerator compiledEnumerator;
 
             private State state;
             private HashSet<string>? resxKeys;
-            private HashSet<string>? compiledKeys;
 
             #endregion
 
@@ -127,9 +125,8 @@ namespace KGySoft.Resources
 
             #region Constructors
 
-            internal Enumerator(HybridResourceSet owner, ResXResourceEnumerator resx, IDictionaryEnumerator compiled, int version)
+            internal Enumerator(ResXResourceEnumerator resx, IDictionaryEnumerator compiled, int version)
             {
-                this.owner = owner;
                 state = State.NotStarted;
                 this.version = version;
                 resxEnumerator = resx;
@@ -158,7 +155,6 @@ namespace KGySoft.Resources
                         }
 
                         state = State.EnumeratingCompiled;
-                        compiledKeys = new HashSet<string>();
                         goto case State.EnumeratingCompiled;
 
                     case State.EnumeratingCompiled:
@@ -168,7 +164,6 @@ namespace KGySoft.Resources
                         while (compiledEnumerator.MoveNext())
                         {
                             string key = compiledEnumerator.Key.ToString()!;
-                            compiledKeys!.Add(key);
                             if (resxKeys!.Contains(key))
                                 continue;
 
@@ -177,7 +172,6 @@ namespace KGySoft.Resources
 
                         resxKeys = null;
                         state = State.Finished;
-                        owner.compiledKeys ??= compiledKeys;
                         return false;
 
                     case State.Finished:
@@ -204,15 +198,11 @@ namespace KGySoft.Resources
         #region Fields
 
         private ResXResourceSet? resxResourceSet;
-        private ResourceSet? compiledResourceSet;
-        private HashSet<string>? compiledKeys;
-        private HashSet<string>? compiledKeysCaseInsensitive;
+        private CompiledResourceSet? compiledResourceSet;
 
         #endregion
 
         #region Properties
-
-        #region Public Properties
 
         public bool IsModified
         {
@@ -245,11 +235,7 @@ namespace KGySoft.Resources
             }
         }
 
-        #endregion
-
-        #region Explicitly Implemented Interface Properties
-
-        bool IExpandoResourceSet.SafeMode
+        public bool SafeMode
         {
             get
             {
@@ -271,11 +257,9 @@ namespace KGySoft.Resources
 
         #endregion
 
-        #endregion
-
         #region Constructors
 
-        internal HybridResourceSet(ResXResourceSet resx, ResourceSet compiled)
+        internal HybridResourceSet(ResXResourceSet resx, CompiledResourceSet compiled)
         {
             if (resx == null!)
                 Throw.ArgumentNullException(Argument.resx);
@@ -316,12 +300,12 @@ namespace KGySoft.Resources
         public override IDictionaryEnumerator GetEnumerator()
         {
             ResXResourceSet? resx = resxResourceSet;
-            ResourceSet? compiled = compiledResourceSet;
+            CompiledResourceSet? compiled = compiledResourceSet;
             if (resx == null || compiled == null)
                 Throw.ObjectDisposedException();
 
             // changing is checked in resx resource set
-            return new Enumerator(this, (ResXResourceEnumerator)resx.GetEnumerator(), compiled.GetEnumerator(), ((IResXResourceContainer)resx).Version);
+            return new Enumerator((ResXResourceEnumerator)resx.GetEnumerator(), compiled.GetEnumerator(), ((IResXResourceContainer)resx).Version);
         }
 
         [RequiresDynamicCode(ResXCommon.UnsafeReadRequiresDynamicCodeMessage)]
@@ -377,7 +361,7 @@ namespace KGySoft.Resources
         public object? GetResource(string name, bool ignoreCase, bool isString, bool asSafe, bool cloneValue)
         {
             ResXResourceSet? resx = resxResourceSet;
-            ResourceSet? compiled = compiledResourceSet;
+            CompiledResourceSet? compiled = compiledResourceSet;
             if (resx == null || compiled == null)
                 Throw.ObjectDisposedException();
 
@@ -390,7 +374,7 @@ namespace KGySoft.Resources
             if (resx.ContainsResource(name, ignoreCase))
                 return null;
 
-            return isString ? compiled.GetString(name, ignoreCase) : compiled.GetObject(name, ignoreCase);
+            return compiled.GetValueInternal(name, ignoreCase, isString, asSafe, cloneValue);
         }
 
         [RequiresDynamicCode(ResXCommon.UnsafeReadRequiresDynamicCodeMessage)]
@@ -428,36 +412,11 @@ namespace KGySoft.Resources
         public bool ContainsResource(string name, bool ignoreCase)
         {
             ResXResourceSet? resx = resxResourceSet;
-            ResourceSet? compiled = compiledResourceSet;
+            CompiledResourceSet? compiled = compiledResourceSet;
             if (resx == null || compiled == null)
                 Throw.ObjectDisposedException();
 
-            if (resx.ContainsResource(name, ignoreCase))
-                return true;
-
-            HashSet<string>? binKeys = compiledKeys;
-            if (binKeys == null)
-            {
-                // no foreach because that would evaluate (deserialize) the values, too
-                binKeys = new HashSet<string>();
-                IDictionaryEnumerator compiledEnumerator = compiled.GetEnumerator();
-                while (compiledEnumerator.MoveNext())
-                    binKeys.Add(compiledEnumerator.Key.ToString()!);
-
-                compiledKeys = binKeys;
-            }
-
-            if (binKeys.Contains(name))
-                return true;
-
-            if (!ignoreCase)
-                return false;
-
-            HashSet<string>? binKeysIgnoreCase = compiledKeysCaseInsensitive;
-            if (binKeysIgnoreCase == null)
-                compiledKeysCaseInsensitive = binKeysIgnoreCase = new HashSet<string>(binKeys, StringComparer.OrdinalIgnoreCase);
-
-            return binKeysIgnoreCase.Contains(name);
+            return resx.ContainsResource(name, ignoreCase) || compiled.ContainsResource(name, ignoreCase);
         }
 
         public bool ContainsMeta(string name, bool ignoreCase)
@@ -604,8 +563,6 @@ namespace KGySoft.Resources
             // than the hybrid one (e.g. changing source from mixed to single one).
             resxResourceSet = null;
             compiledResourceSet = null;
-            compiledKeys = null;
-            compiledKeysCaseInsensitive = null;
             base.Dispose(disposing);
         }
 

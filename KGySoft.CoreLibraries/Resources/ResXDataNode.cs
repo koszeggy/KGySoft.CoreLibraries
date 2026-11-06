@@ -673,6 +673,8 @@ namespace KGySoft.Resources
 
             this.name = name;
 
+#warning TODO: hot path for string, special handling for CompiledDataNode
+
             // 1.) null
             if (value == null)
             {
@@ -1213,7 +1215,7 @@ namespace KGySoft.Resources
         [RequiresUnreferencedCode("Relevant when getting a non-string resource, the data is not present, and obtaining it needs a type converter or binary serialization.")]
         internal object? GetUnsafeValueInternal(ITypeResolutionService? typeResolver, bool isString, bool cloneValue, bool cleanup, string? basePath)
         {
-            if (cachedValue is string or ValueType or Type)
+            if (cachedValue is string || !isString && cachedValue is ValueType or Type)
                 return cachedValue;
             if (cachedValue == ResXNullRef.Value)
                 return null;

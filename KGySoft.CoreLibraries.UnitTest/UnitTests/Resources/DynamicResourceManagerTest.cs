@@ -457,7 +457,7 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
                 AutoAppend = AutoAppendOptions.None
             };
             string key = "unknown";
-            StringKeyedDictionary<ResourceSet> resourceSets;
+            StringKeyedDictionary<IResourceSetInternal> resourceSets;
             string proxyName = "ProxyResourceSet";
 
             if (huRunic != null)
@@ -468,7 +468,7 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
                 Assert.AreSame(manager.GetResourceSet(hu, true, true), manager.GetResourceSet(inv, false, false)); // now hu is proxy, inv is loaded
                 Assert.AreSame(manager.GetResourceSet(huRunicHU, true, true), manager.GetResourceSet(huRunic, true, true)); // now huRunicHU is proxy, huRunic is already loaded
 
-                resourceSets = (StringKeyedDictionary<ResourceSet>)Reflector.GetField(manager, "resourceSets");
+                resourceSets = (StringKeyedDictionary<IResourceSetInternal>)Reflector.GetField(manager, "resourceSets");
                 Assert.AreEqual(5, resourceSets.Count);
                 Assert.AreEqual(2, resourceSets.Count(kv => kv.Value.GetType().Name == proxyName));
 
@@ -533,7 +533,7 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
             manager.GetExpandoResourceSet(huHU, ResourceSetRetrieval.CreateIfNotExists);
             Assert.AreSame(manager.GetResourceSet(hu, true, true), manager.GetResourceSet(inv, false, false)); // now hu is proxy, inv is loaded
 
-            resourceSets = (StringKeyedDictionary<ResourceSet>)Reflector.GetField(manager, "resourceSets");
+            resourceSets = (StringKeyedDictionary<IResourceSetInternal>)Reflector.GetField(manager, "resourceSets");
             Assert.AreEqual(3, resourceSets.Count);
             Assert.AreEqual(1, resourceSets.Count(kv => kv.Value.GetType().Name == proxyName));
 
