@@ -1078,7 +1078,7 @@ If the collection has an initializer constructor, then using XmlSerializer.Seria
     <value>Resource '{0}' was serialized by BinaryFormatter, which is disabled by default in .NET 8.0 and above. To be able to deserialize this resource in .NET 8.0 and above, you need to enable the System.Runtime.Serialization.EnableUnsafeBinaryFormatterSerialization app context switch. Deserialization of this resource will still not be supported in safe mode.</value>
   </data>
   <data name="Resources_BinaryFormatterSafeModeNotSupportedFormat" xml:space="preserve">
-    <value>In safe mode it is not allowed to deserialize resource "{0}", because it was serialized by BinaryFormatter. Line {1}, position {2}.</value>
+    <value>In safe mode it is not allowed to deserialize resource "{0}", because it was serialized by BinaryFormatter.</value>
   </data>
   <data name="Resources_FileRefFileNotSupportedSafeModeFormat" xml:space="preserve">
     <value>In safe mode it is not supported to deserialize file references. Resource name: {0}.</value>

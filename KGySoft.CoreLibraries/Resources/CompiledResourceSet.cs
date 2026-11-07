@@ -18,13 +18,10 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.Diagnostics;
-using System.Globalization;
 using System.IO;
 using System.Resources;
 
 using KGySoft.Collections;
-using KGySoft.CoreLibraries;
 
 #endregion
 
@@ -32,195 +29,20 @@ namespace KGySoft.Resources
 {
     /// <summary>
     /// Similar to RuntimeResourceSet, but with security fixes. Used by <see cref="HybridResourceManager"/> for compiled resources.
-    /// Though unlike the base ResourceSet, RuntimeResourceSet does not the all types immediately, it still uses Type.GetType to resolve types.
-    /// When used from HRM, GetObject returns a safe wrapper in safe mode that allows checking the type as a string before actually getting the value.
+    /// Though unlike the base ResourceSet, RuntimeResourceSet does not load all types immediately, it still uses Type.GetType to resolve types.
     /// Also, supports AOT mode much better than RuntimeResourceSet, which is very picky for the types in AOT mode.
     /// When using a regular ResourceManager, types in the .resx files must be used very carefully for AOT mode:
     /// - the assembly part can only be omitted for simple types, e.g.type="System.Byte", but not type="System.Byte[]"
     /// - the assembly MUST be mscorlib with full name (no aliases are tolerated, except for WinForms' ResXFileRef)
     /// - System.IO.MemoryStream can also be used, but only with AQN, using mscorlib identity with no alias
     /// - every other type attempt throws FileNotFoundException: Could not resolve assembly 'System.Reflection.Metadata.AssemblyNameInfo' when opening a resource set, even if only string resources are actually accessed.
+    /// Furthermore, it supports SafeMode, in which GetObject returns a CompiledResourceItem, and GetString never throws. The public SafeMode property is now set only
+    /// when the resource set itself is returned (getting a resource from the manager uses GetValueInternal instead), but if there will be some AssemblyManifestResourceManager class,
+    /// then maybe this class can be made public as well, similarly to ResXResourceManager and ResXResourceSet.
     /// </summary>
-    internal sealed partial class CompiledResourceSet : ResourceSet, IResourceSetInternal, IEnumerable
+    internal sealed class CompiledResourceSet : ResourceSet, IResourceSetInternal, IEnumerable
     {
-        #region Nested types
-
-        #region Enumerations
-
-        internal enum ResourceTypeCode
-        {
-            // Primitives
-            Null = 0,
-            String = 1,
-            Boolean = 2,
-            Char = 3,
-            Byte = 4,
-            SByte = 5,
-            Int16 = 6,
-            UInt16 = 7,
-            Int32 = 8,
-            UInt32 = 9,
-            Int64 = 0xa,
-            UInt64 = 0xb,
-            Single = 0xc,
-            Double = 0xd,
-            Decimal = 0xe,
-            DateTime = 0xf,
-            TimeSpan = 0x10,
-
-            LastPrimitive = TimeSpan,
-
-            // types with a special representation
-            ByteArray = 0x20,
-            Stream = 0x21,
-
-            // User types - deserialization requires TypeConverter, ctor with Stream, or BinaryFormatter
-            CustomType = 0x40,
-            StartOfUserTypes = CustomType,
-        }
-
-        #endregion
-
         #region Nested classes
-
-        #region CompiledResourceDataNode class
-
-        [DebuggerDisplay("{Name,nq} ({GetAvailableTypeName(),nq})")]
-        private sealed class CompiledResourceDataNode
-        {
-            #region Fields
-
-            private readonly CompiledResourceReader? reader;
-            private readonly ResourceTypeCode typeCode;
-            private readonly long dataPosition;
-
-            private object? cachedValue;
-
-            #endregion
-
-            #region Properties
-
-            #region Internal Properties
-
-            internal string Name { get; }
-            internal string? TypeName { get; }
-
-            #endregion
-
-            #region Private Properties
-
-            private bool NeedsCloning => typeCode > ResourceTypeCode.LastPrimitive;
-#warning adjust NeedsCloning
-            //&& (cachedValue == null || cachedValue.GetType().IsManaged and is not delegate/type/string/etc); // TODO: see IsDeepCloned
-
-            #endregion
-
-            #endregion
-
-            #region Constructors
-
-            internal CompiledResourceDataNode(string name, string? typeName)
-            {
-                Name = name;
-                TypeName = typeName;
-            }
-
-            internal CompiledResourceDataNode(CompiledResourceReader reader, string name, string typeName, ResourceTypeCode typeCode)
-                : this(name, typeName)
-            {
-#if NET45_OR_GREATER || !NETFRAMEWORK
-                Debug.Assert(reader.SyncRoot.IsHeldByCurrentThread);
-#endif
-                this.reader = reader;
-                this.typeCode = typeCode;
-                dataPosition = reader.Reader.BaseStream.Position;
-            }
-
-            #endregion
-
-            #region Methods
-
-            #region Public Methods
-
-            public override string ToString() => typeCode == ResourceTypeCode.Null ? String.Empty
-                : cachedValue is object value ? value.ToString() ?? String.Empty
-                : GetAvailableTypeName();
-
-            #endregion
-
-            #region Internal Methods
-
-            internal object? GetValueInternal(bool isString, bool asSafe, bool cloneValue) => asSafe
-                ? GetValueSafeInternal(isString)
-                : GetValueUnsafeInternal(isString, cloneValue);
-
-            #endregion
-
-            #region Private Methods
-
-            private object? GetValueSafeInternal(bool isString)
-            {
-                // getting as non-string safely: never cloning, because a compiled resource data node is not mutable (apart from the lazy deserialization)
-                if (!isString)
-                    return this;
-
-                if (typeCode == ResourceTypeCode.Null)
-                    return null;
-
-                // returning a string for any type below
-                object? result = cachedValue;
-                if (result is not null)
-                    return result.ToStringInternal(CultureInfo.InvariantCulture);
-
-                // actual non-loaded string: loading and always caching the string value
-                if (typeCode == ResourceTypeCode.String)
-                    return cachedValue ??= (string)reader!.LoadObject(Name, dataPosition, typeCode);
-
-                // non-loaded non-string resource in safe mode: returning the type name as string
-                return GetAvailableTypeName();
-            }
-
-            private object? GetValueUnsafeInternal(bool isString, bool cloneValue)
-            {
-                if (cachedValue is string || typeCode == ResourceTypeCode.Null)
-                    return cachedValue;
-
-                if (isString)
-                {
-                    if (typeCode is not ResourceTypeCode.String)
-                        Throw.InvalidOperationException(Res.ResourcesNonStringResourceWithType(Name, cachedValue?.GetType().GetName(TypeNameKind.LongName) ?? GetAvailableTypeName()));
-                    cachedValue ??= reader!.LoadObject(Name, dataPosition, typeCode);
-                    Debug.Assert(cachedValue is string);
-                    return cachedValue;
-                }
-
-                bool? needsCloning = null;
-                bool toLoad = cachedValue == null || cloneValue && (needsCloning = NeedsCloning).Value;
-                if (!toLoad)
-                    return cachedValue;
-
-                object result = reader!.LoadObject(Name, dataPosition, typeCode);
-                if (cachedValue == null && (!cloneValue || !needsCloning.GetValueOrDefault(NeedsCloning)))
-                    cachedValue ??= result;
-                return result;
-            }
-
-            private string GetAvailableTypeName()
-            {
-                if (TypeName != null)
-                    return TypeName;
-                ResourceTypeCode code = typeCode > ResourceTypeCode.StartOfUserTypes ? ResourceTypeCode.CustomType : typeCode;
-                return code.ToString(EnumFormattingOptions.Auto);
-            }
-
-            #endregion
-
-            #endregion
-        }
-
-        #endregion
-
-        #region CompiledResourceEnumerator class
 
         private sealed class CompiledResourceEnumerator : IDictionaryEnumerator
         {
@@ -241,7 +63,7 @@ namespace KGySoft.Resources
 
             private StringKeyedDictionary<ResourceLocator>.Enumerator wrappedEnumerator;
             private States state;
-            private CompiledResourceDataNode? currentNode; // used when the resource is loaded by the enumerator
+            private CompiledResourceItem? currentNode; // used when the resource is loaded by the enumerator
 
             #endregion
 
@@ -263,8 +85,8 @@ namespace KGySoft.Resources
                     // in the currentNode field, which is relevant only when someone reads the Current, Value or Entry properties of this enumerator multiple times
                     // without moving to the next entry. On repeated enumerations current.Value.Value will never be null again.
                     // NOTE: the resource is still not deserialized at this step, because asSafe is true, so GetValueInternal returns only the CompiledResourceDataNode.
-                    CompiledResourceDataNode value = current.Value.Value
-                        ?? (currentNode ??= (CompiledResourceDataNode)owner.GetValueInternal(current.Key, ignoreCase: false, isString: false, asSafe: true, cloneValue: false)!);
+                    CompiledResourceItem value = current.Value.Value
+                        ?? (currentNode ??= (CompiledResourceItem)owner.GetValueInternal(current.Key, ignoreCase: false, isString: false, asSafe: true, cloneValue: false)!);
 
                     // This is where an actual deserialization may occur, if safeMode is false. It can even be toggled during the enumeration.
                     return new DictionaryEntry(current.Key, value.GetValueInternal(false, owner.safeMode, owner.cloneValues));
@@ -327,37 +149,6 @@ namespace KGySoft.Resources
 
         #endregion
 
-        #endregion
-
-        #endregion
-
-        #region Nested structs
-
-        private struct ResourceLocator
-        {
-            #region Properties
-
-            internal int DataPosition { get; }
-
-            internal CompiledResourceDataNode? Value { get; set; }
-
-            #endregion
-
-            #region Constructors
-
-            internal ResourceLocator(int dataPos) => DataPosition = dataPos;
-
-            #endregion
-
-            #region Methods
-
-            public override string ToString() => Value?.ToString() ?? "<Unloaded>";
-
-            #endregion
-        }
-
-        #endregion
-
         #region Fields
 
         private bool safeMode;
@@ -370,8 +161,6 @@ namespace KGySoft.Resources
 
         #region Properties
 
-        #region Public Properties
-
         public bool CloneValues
         {
             get => cloneValues;
@@ -383,10 +172,6 @@ namespace KGySoft.Resources
             }
         }
 
-        #endregion
-
-        #region Internal Properties
-
         public bool SafeMode
         {
             get => safeMode;
@@ -397,8 +182,6 @@ namespace KGySoft.Resources
                 safeMode = value;
             }
         }
-
-        #endregion
 
         #endregion
 

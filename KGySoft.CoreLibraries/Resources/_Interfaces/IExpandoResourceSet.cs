@@ -34,18 +34,18 @@ namespace KGySoft.Resources
         #region Properties
 
         /// <summary>
-        /// Gets or sets whether the <see cref="IExpandoResourceSet"/> works in safe mode. In safe mode the retrieved
-        /// objects returned from .resx sources are not deserialized automatically.
+        /// Gets or sets whether the <see cref="IExpandoResourceSet"/> works in safe mode. In safe mode the retrieved objects are not deserialized automatically.
         /// <br/>Default value: <see langword="false"/>.
         /// </summary>
         /// <remarks>
         /// <para>When <see cref="SafeMode"/> is <see langword="true"/>, then <see cref="GetObject">GetObject</see> and <see cref="GetMetaObject">GetMetaObject</see> methods
-        /// return <see cref="ResXDataNode"/> instances instead of deserialized objects, if they are returned from .resx resource. You can retrieve the deserialized
-        /// objects by calling the <see cref="ResXDataNode.GetValue">ResXDataNode.GetValue</see> or <see cref="O:KGySoft.Resources.ResXDataNode.GetValueSafe">ResXDataNode.GetValueSafe</see> methods.</para>
+        /// return <see cref="ResXDataNode"/> (.resx resource) or <see cref="CompiledResourceItem"/> (compiled binary resource) instances instead of deserialized objects. You can retrieve the deserialized
+        /// objects by calling the <see cref="ResXDataNode.GetValue">ResXDataNode.GetValue</see>/<see cref="CompiledResourceItem.GetValue">CompiledResourceItem.GetValue</see>
+        /// or <see cref="O:KGySoft.Resources.ResXDataNode.GetValueSafe">ResXDataNode.GetValueSafe</see>/<see cref="CompiledResourceItem.GetValueSafe">CompiledResourceItem.GetValueSafe</see> methods.</para>
         /// <para>When <see cref="SafeMode"/> is <see langword="true"/>, then <see cref="GetString">GetString</see> and <see cref="GetMetaString">GetMetaString</see> methods
-        /// will return a <see cref="string"/> also for non-string objects.
-        /// For non-string values the raw XML string value will be returned for resources from a .resx source and the result of the <see cref="object.ToString">ToString</see> method
-        /// for resources from a compiled source.</para>
+        /// return a <see cref="string">string</see> also for non-string objects.
+        /// For non-string values the raw XML string value will be returned for resources from a .resx source; and either the type name, or the result of the <see cref="Object.ToString">ToString</see> method
+        /// for resources from a compiled source, depending on whether the result is of a natively supported known type, and whether the resource is already deserialized.</para>
         /// </remarks>
         bool SafeMode { get; set; }
 
@@ -86,8 +86,9 @@ namespace KGySoft.Resources
         /// <para>The returned enumerator iterates through the resources of the <see cref="IExpandoResourceSet"/>.
         /// To obtain a specific resource by name, use the <see cref="GetObject">GetObject</see> or <see cref="GetString">GetString</see> methods.
         /// To obtain an enumerator for the metadata entries instead, use the <see cref="GetMetadataEnumerator">GetMetadataEnumerator</see> method instead.</para>
-        /// <para>If the <see cref="SafeMode"/> property is <see langword="true"/>, the <see cref="IDictionaryEnumerator.Value">IDictionaryEnumerator.Value</see> property of the returned enumerator is a <see cref="ResXDataNode"/>
-        /// instance rather than the resource value. This makes possible to check the raw .resx content before deserialization if the .resx file is from an untrusted source. See also the examples at <see cref="ResXDataNode"/> and <see cref="ResXResourceSet"/> classes.</para>
+        /// <para>If the <see cref="SafeMode"/> property is <see langword="true"/>, the <see cref="IDictionaryEnumerator.Value">IDictionaryEnumerator.Value</see> property of the returned enumerator is either a <see cref="ResXDataNode"/> instance
+        /// for .resx resources, or a <see cref="CompiledResourceItem"/> instance for compiled binary resources rather than the resource value. This makes possible to check the raw resource content before deserialization
+        /// if the .resx file or the resource assembly is from an untrusted source. See also the examples at <see cref="ResXDataNode"/> and <see cref="ResXResourceSet"/> classes.</para>
         /// <para>The returned enumerators in this assembly support the <see cref="IEnumerator.Reset">IEnumerator.Reset</see> method.</para>
         /// </remarks>
         /// <seealso cref="GetObject"/>
@@ -144,30 +145,36 @@ namespace KGySoft.Resources
         /// </summary>
         /// <param name="name">Name of the resource to search for.</param>
         /// <param name="ignoreCase">Indicates whether the case of the specified <paramref name="name"/> should be ignored.</param>
-        /// <returns>
-        /// The requested resource, or when <see cref="SafeMode"/> is <see langword="true"/> and the resource is found in a .resx source, a <see cref="ResXDataNode"/> instance
-        /// from which the resource can be obtained. If the requested <paramref name="name"/> cannot be found, <see langword="null"/> is returned.
-        /// </returns>
+        /// <returns>The value of the resource, or <see langword="null"/>, if <paramref name="name" /> cannot be found in this resource set.</returns>
+        /// <remarks>
+        /// <para>If <see cref="SafeMode"/> is <see langword="true"/>, then instead of the actual deserialized value, this method returns a <see cref="ResXDataNode"/> instance if the resource is from a .resx content,
+        /// or a <see cref="CompiledResourceItem"/> if the resource is from a compiled assembly resource manifest.
+        /// Otherwise, returns the value of the resource, or <see langword="null"/>, if <paramref name="name" /> cannot be found in this resource set.</para>
+        /// <para>Depending on the value of the <see cref="CloneValues"/> property, this method returns either a full copy of the specified resource, or always the same instance.</para>
+        /// <para>Some known types are not duplicated in memory, regardless the value of the <see cref="CloneValues"/> property.</para>
+        /// </remarks>
         /// <exception cref="ArgumentNullException"><paramref name="name"/> is <see langword="null"/>.</exception>
         /// <exception cref="ObjectDisposedException">The <see cref="IExpandoResourceSet"/> is already disposed.</exception>
+        /// <exception cref="BadImageFormatException">Invalid compiled resource stream.</exception>
         [RequiresDynamicCode(ResXCommon.UnsafeReadRequiresDynamicCodeMessage)]
         [RequiresUnreferencedCode(ResXCommon.UnsafeReadRequiresUnreferencedCodeMessage)]
         object? GetObject(string name, bool ignoreCase = false);
 
         /// <summary>
-        /// Searches for a <see cref="string" /> resource with the specified <paramref name="name"/>.
+        /// Searches for a <see cref="string">string</see> resource with the specified <paramref name="name"/>.
         /// </summary>
         /// <param name="name">Name of the resource to search for.</param>
         /// <param name="ignoreCase">Indicates whether the case of the specified <paramref name="name"/> should be ignored.</param>
-        /// <returns>
-        /// The <see cref="string"/> value of a resource.
-        /// If <see cref="SafeMode"/> is <see langword="false"/>, then an <see cref="InvalidOperationException"/> will be thrown for
-        /// non-string resources. If <see cref="SafeMode"/> is <see langword="true"/>, then either the raw XML value (for resources from a .resx source)
-        /// or the string representation of the object (for resources from a compiled source) will be returned for non-string resources.
-        /// </returns>
+        /// <returns>The <see cref="string">string</see> value of the resource, or <see langword="null"/>, if <paramref name="name" /> cannot be found in this resource set.</returns>
+        /// <remarks>
+        /// <para>If <see cref="SafeMode"/> is <see langword="true"/>, then instead of throwing an <see cref="InvalidOperationException"/>,
+        /// this method returns either the raw XML value (for resources from a .resx source), or the string representation of the object (for resources from a compiled source) non-string resources.</para>
+        /// <para><see cref="string"/> values are not duplicated in memory, regardless the value of the <see cref="CloneValues"/> property.</para>
+        /// </remarks>
         /// <exception cref="ArgumentNullException"><paramref name="name"/> is <see langword="null"/>.</exception>
         /// <exception cref="ObjectDisposedException">The <see cref="IExpandoResourceSet"/> is already disposed.</exception>
         /// <exception cref="InvalidOperationException"><see cref="SafeMode"/> is <see langword="false"/>  and the type of the resource is not <see cref="string"/>.</exception>
+        /// <exception cref="BadImageFormatException">Invalid compiled resource stream.</exception>
         string? GetString(string name, bool ignoreCase = false);
 
         /// <summary>
@@ -176,10 +183,12 @@ namespace KGySoft.Resources
         /// <param name="name">Name of the metadata to search for.</param>
         /// <param name="ignoreCase">Indicates whether the case of the specified <paramref name="name"/> should be ignored. This parameter is optional
         /// <br/>Default value: <see langword="false"/></param>
-        /// <returns>
-        /// The requested metadata, or when <see cref="SafeMode"/> is <see langword="true"/>, a <see cref="ResXDataNode"/> instance
-        /// from which the metadata can be obtained. If the requested <paramref name="name"/> cannot be found, <see langword="null"/> is returned.
-        /// </returns>
+        /// <returns>The value of the metadata, or <see langword="null"/>, if <paramref name="name" /> cannot be found in this resource set.</returns>
+        /// <remarks>
+        /// <para>If <see cref="SafeMode"/> is <see langword="true"/>, this method returns a <see cref="ResXDataNode"/> instance, from which the metadata can be obtained.</para>
+        /// <para>Depending on the value of the <see cref="CloneValues"/> property, this method returns either a full copy of the specified metadata, or always the same instance.</para>
+        /// <para>Some known types are not duplicated in memory, regardless the value of the <see cref="CloneValues"/> property.</para>
+        /// </remarks>
         /// <exception cref="ArgumentNullException"><paramref name="name"/> is <see langword="null"/>.</exception>
         /// <exception cref="ObjectDisposedException">The <see cref="IExpandoResourceSet"/> is already disposed.</exception>
         [RequiresDynamicCode(ResXCommon.UnsafeReadRequiresDynamicCodeMessage)]
@@ -192,11 +201,12 @@ namespace KGySoft.Resources
         /// <param name="name">Name of the metadata to search for.</param>
         /// <param name="ignoreCase">Indicates whether the case of the specified <paramref name="name"/> should be ignored. This parameter is optional
         /// <br/>Default value: <see langword="false"/></param>
-        /// <returns>
-        /// The <see cref="string"/> value of a metadata.
-        /// If <see cref="SafeMode"/> is <see langword="false"/>, an <see cref="InvalidOperationException"/> will be thrown for
-        /// non-string metadata. If <see cref="SafeMode"/> is <see langword="true"/>, the raw XML value will be returned for non-string metadata.
-        /// </returns>
+        /// <returns>The <see cref="string">string</see> value of the metadata, or <see langword="null"/>, if <paramref name="name" /> cannot be found in this resource set.</returns>
+        /// <remarks>
+        /// <para>If <see cref="SafeMode"/> is <see langword="true"/>, and the metadata represented by <paramref name="name"/> is not a <see cref="string">string</see>, then
+        /// instead of throwing an <see cref="InvalidOperationException"/>, this method returns the underlying raw XML content of the metadata.</para>
+        /// <para><see cref="string"/> values are not duplicated in memory, regardless the value of the <see cref="CloneValues"/> property.</para>
+        /// </remarks>
         /// <exception cref="ArgumentNullException"><paramref name="name"/> is <see langword="null"/>.</exception>
         /// <exception cref="ObjectDisposedException">The <see cref="IExpandoResourceSet"/> is already disposed.</exception>
         /// <exception cref="InvalidOperationException"><see cref="SafeMode"/> is <see langword="false"/> and the type of the metadata is not <see cref="string"/>.</exception>

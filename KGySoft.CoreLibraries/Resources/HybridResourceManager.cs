@@ -48,7 +48,7 @@ namespace KGySoft.Resources
     /// </summary>
     /// <remarks>
     /// <para><see cref="HybridResourceManager"/> class is derived from <see cref="ResourceManager"/> and uses a <see cref="ResXResourceManager"/> internally.
-    /// The <see cref="HybridResourceManager"/> combines the functionality of the regular <see cref="ResourceManager"/> and the <see cref="ResXResourceManager"/> classes.
+    /// The <see cref="HybridResourceManager"/> combines the functionality of the regular <see cref="ResourceManager"/> (though with improved security), and the <see cref="ResXResourceManager"/> classes.
     /// The source of the resources can be chosen by the <see cref="Source"/> property (see <see cref="ResourceManagerSources"/> enumeration).
     /// Enabling both binary and .resx resources makes possible to expand or override the resources originally come from binary resources.
     /// Just like the <see cref="ResXResourceManager"/> it is an <see cref="IExpandoResourceManager"/> implementation. The replacement and newly added content can be saved into .resx files.</para>
@@ -179,23 +179,27 @@ namespace KGySoft.Resources
     /// and <see cref="O:KGySoft.Resources.HybridResourceManager.GetObject">GetObject</see>/<see cref="GetMetaObject">GetMetaObject</see>
     /// methods:
     /// <list type="bullet">
-    /// <item>If the <see cref="SafeMode"/> property is <see langword="true"/>, and the result is from a .resx resource, then the return value
-    /// of <see cref="O:KGySoft.Resources.HybridResourceManager.GetObject">GetObject</see> and <see cref="GetMetaObject">GetMetaObject</see>
-    /// methods is a <see cref="ResXDataNode"/> rather than the resource or metadata value.
-    /// This makes possible to check the raw .resx content before deserialization if the .resx file is from an untrusted source.
-    /// The actual value can be obtained by the <see cref="ResXDataNode.GetValue">ResXDataNode.GetValue</see> or <see cref="O:KGySoft.Resources.ResXDataNode.GetValueSafe">ResXDataNode.GetValueSafe</see> methods.
+    /// <item>If the <see cref="SafeMode"/> property is <see langword="true"/>, then the return value
+    /// of <see cref="O:KGySoft.Resources.HybridResourceManager.GetObject">GetObject</see> is always either a <see cref="ResXDataNode"/> (if the result is from a .resx resource),
+    /// or a <see cref="CompiledResourceItem"/> instance (if the result is from a compiled assembly resource manifest), rather than the resource value.
+    /// Similarly, in safe mode the <see cref="GetMetaObject">GetMetaObject</see> also returns <see cref="ResXDataNode"/> instances rather than the metadata value.
+    /// This makes possible to check the raw .resx or binary content, as well as the type name as string (when available) before deserialization when the .resx file or the assembly is from an untrusted source.
+    /// The actual value can be obtained by the <see cref="ResXDataNode.GetValue">ResXDataNode.GetValue</see>/<see cref="CompiledResourceItem.GetValue">CompiledResourceItem.GetValue</see>
+    /// or <see cref="O:KGySoft.Resources.ResXDataNode.GetValueSafe">ResXDataNode.GetValueSafe</see>/<see cref="CompiledResourceItem.GetValueSafe">CompiledResourceItem.GetValueSafe</see> methods.
     /// See also the third example at the <see cref="ResXResourceSet"/> class.</item>
     /// <item>If the <see cref="SafeMode"/> property is <see langword="true"/>, then <see cref="O:KGySoft.Resources.HybridResourceManager.GetString">GetString</see>
     /// and <see cref="GetMetaString">GetMetaString</see> methods will not throw an <see cref="InvalidOperationException"/> even for non-string entries.
-    /// For non-string values the raw XML string value will be returned for resources from a .resx source and the result of the <see cref="Object.ToString">ToString</see> method
-    /// for resources from a compiled source.</item>
+    /// For non-string values the raw XML string value will be returned for resources from a .resx source; and either the type name, or the result of the <see cref="Object.ToString">ToString</see> method
+    /// for resources from a compiled source, depending on whether the result is of a natively supported known type, and whether the resource is already deserialized.</item>
     /// <item>If the <see cref="SafeMode"/> property is <see langword="true"/>, then <see cref="O:KGySoft.Resources.HybridResourceManager.GetStream">GetStream</see>
     /// and <see cref="GetMetaStream">GetMetaStream</see> methods will not throw an <see cref="InvalidOperationException"/>.
-    /// For values, which are neither <see cref="MemoryStream"/> nor <see cref="Array">byte[]</see> instances, they return a stream wrapper for the same string value
-    /// that is returned by the <see cref="O:KGySoft.Resources.HybridResourceManager.GetString">GetString</see>/<see cref="GetMetaString">GetMetaString</see> methods.</item>
+    /// For .resx values, which are neither <see cref="MemoryStream"/> nor <see cref="Array">byte[]</see> instances, they return a stream wrapper for the same string value
+    /// that is returned by the <see cref="O:KGySoft.Resources.HybridResourceManager.GetString">GetString</see>/<see cref="GetMetaString">GetMetaString</see> methods.
+    /// And for compiled resources, the <see cref="O:KGySoft.Resources.HybridResourceManager.GetStream">GetStream</see> methods always return the stream for the raw binary data,
+    /// without actually deserializing the resource.</item>
     /// </list>
-    /// <note type="security">Even if <see cref="SafeMode"/> is <see langword="false"/>, loading a .resx content with corrupt or malicious entry
-    /// will have no effect until we try to obtain the corresponding value. See the last example at <see cref="ResXResourceSet"/> for the demonstration
+    /// <note type="security">Even if <see cref="SafeMode"/> is <see langword="false"/>, loading a resource with corrupt or malicious entries
+    /// will have no effect until we try to obtain the corresponding value. As a demonstration for .resx resources, see the last example at <see cref="ResXResourceSet"/>,
     /// and the example at <see cref="ResXDataNode"/> to see what members can be checked in safe mode.
     /// </note></para>
     /// <h2>Comparison with ResourceManager<a name="comparison">&#160;</a></h2>
@@ -209,7 +213,10 @@ namespace KGySoft.Resources
     /// which has a corresponding but not loaded resource file, then a resource set for a parent culture might be cached and on successive calls that cached parent set will be
     /// returned even if the <c>createIfNotExists</c> argument is <see langword="true"/>. In <see cref="HybridResourceManager"/> the corresponding argument of
     /// the <see cref="GetResourceSet">GetResourceSet</see> method has been renamed to <c>loadIfExists</c> and works as expected.</item>
-    /// <item>The <see cref="O:KGySoft.Resources.HybridResourceManager.GetStream">GetStream</see> methods have <see cref="MemoryStream"/> return type instead of <see cref="UnmanagedMemoryStream"/> and they can be used also for <see cref="Array">byte[]</see> values.</item>
+    /// <item>The <see cref="O:KGySoft.Resources.HybridResourceManager.GetStream">GetStream</see> methods have <see cref="MemoryStream"/> return type instead of <see cref="UnmanagedMemoryStream"/>, and they can be used also for <see cref="Array">byte[]</see> values.</item>
+    /// <item>A compiled binary resource stream may contain custom resource reader and resource set types in the resource manifest stream
+    /// by assembly qualified names. For security reasons, the <see cref="HybridResourceManager"/> does not support custom readers and resource sets,
+    /// even if the <see cref="SafeMode"/> property is <see langword="false"/>.</item>
     /// </list></para>
     /// <para><strong>New features and improvements</strong> compared to <see cref="ResourceManager"/>:
     /// <list type="bullet">
@@ -219,11 +226,15 @@ namespace KGySoft.Resources
     /// and the new content can be saved (see <see cref="SaveAllResources">SaveAllResources</see>/<see cref="SaveResourceSet">SaveResourceSet</see>).
     /// You can start even with pure compiled resources, add new content during runtime and save the changes (see the example above).</description></item>
     /// <item><term>Security</term>
-    /// <description>During the initialization of <see cref="HybridResourceManager"/> and loading of a resource set from a .resx file no object is deserialized even if <see cref="SafeMode"/>
-    /// property is <see langword="false"/>. Objects are deserialized only when they are accessed (see <see cref="O:KGySoft.Resources.HybridResourceManager.GetObject">GetObject</see>/<see cref="GetMetaObject">GetMetaObject</see>).
+    /// <description>During the initialization of <see cref="HybridResourceManager"/> and loading of a resource set no object is deserialized, and no type is resolved, even if <see cref="SafeMode"/>
+    /// property is <see langword="false"/> (including possible custom resource reader and resource set types, see also the <see cref="IgnoreBinaryParseErrors"/> property).
+    /// Objects are deserialized only when they are accessed (see <see cref="O:KGySoft.Resources.HybridResourceManager.GetObject">GetObject</see>/<see cref="GetMetaObject">GetMetaObject</see>).
     /// If <see cref="SafeMode"/> is <see langword="true"/>, then security is even more increased because the <see cref="O:KGySoft.Resources.HybridResourceManager.GetObject">GetObject</see> and <see cref="GetMetaObject">GetMetaObject</see> methods
-    /// return a <see cref="ResXDataNode"/> instance instead of a deserialized object so you can check whether the resource or metadata
-    /// can be treated as a safe object before actually deserializing it. See the <a href="#safety">Safety</a> section above for more details.</description></item>
+    /// return a <see cref="ResXDataNode"/> or <see cref="CompiledResourceItem"/> instance instead of a deserialized object so you can check whether the resource or metadata
+    /// can be treated as a safe object before actually deserializing it. See the <a href="#safety">Safety</a> section above for more details.
+    /// Also, the regular <see cref="ResourceManager"/> may load potentially dangerous assemblies when resolving the type of custom resource types.
+    /// In safe mode you can specify the expected type of the resource when using the <see cref="O:KGySoft.Resources.ResXDataNode.GetValueSafe">ResXDataNode.GetValueSafe</see>/<see cref="CompiledResourceItem.GetValueSafe">CompiledResourceItem.GetValueSafe</see>
+    /// methods, which never load assemblies during deserialization.</description></item>
     /// <item><term>Disposal</term>
     /// <description>As <see cref="ResourceSet"/> implementations are disposable objects, <see cref="HybridResourceManager"/> itself implements
     /// the <see cref="IDisposable"/> interface as well.</description></item>
@@ -235,6 +246,7 @@ namespace KGySoft.Resources
     /// </para>
     /// </example>
     /// <seealso cref="LanguageSettings"/>
+    /// <seealso cref="CompiledResourceItem"/>
     /// <seealso cref="ResXDataNode"/>
     /// <seealso cref="ResXFileRef"/>
     /// <seealso cref="ResXResourceReader"/>
@@ -472,22 +484,24 @@ namespace KGySoft.Resources
         }
 
         /// <summary>
-        /// Gets or sets whether the <see cref="HybridResourceManager"/> works in safe mode. In safe mode the retrieved
-        /// objects returned from .resx sources are not deserialized automatically.
+        /// Gets or sets whether the <see cref="HybridResourceManager"/> works in safe mode. In safe mode the retrieved objects are not deserialized automatically.
         /// <br/>Default value: <see langword="false"/>.
         /// </summary>
         /// <remarks>
         /// <para>When <see cref="SafeMode"/> is <see langword="true"/>, then <see cref="O:KGySoft.Resources.HybridResourceManager.GetObject">GetObject</see> and <see cref="GetMetaObject">GetMetaObject</see> methods
-        /// return <see cref="ResXDataNode"/> instances instead of deserialized objects, if they are returned from .resx resource. You can retrieve the deserialized
-        /// objects by calling the <see cref="ResXDataNode.GetValue">ResXDataNode.GetValue</see> or <see cref="O:KGySoft.Resources.ResXDataNode.GetValueSafe">ResXDataNode.GetValueSafe</see> methods.</para>
+        /// return <see cref="ResXDataNode"/> (.resx resource) or <see cref="CompiledResourceItem"/> (compiled binary resource) instances instead of deserialized objects. You can retrieve the deserialized
+        /// objects by calling the <see cref="ResXDataNode.GetValue">ResXDataNode.GetValue</see>/<see cref="CompiledResourceItem.GetValue">CompiledResourceItem.GetValue</see>
+        /// or <see cref="O:KGySoft.Resources.ResXDataNode.GetValueSafe">ResXDataNode.GetValueSafe</see>/<see cref="CompiledResourceItem.GetValueSafe">CompiledResourceItem.GetValueSafe</see> methods.</para>
         /// <para>When <see cref="SafeMode"/> is <see langword="true"/>, then <see cref="O:KGySoft.Resources.HybridResourceManager.GetString">GetString</see> and <see cref="GetMetaString">GetMetaString</see> methods
-        /// will return a <see cref="string"/> also for non-string objects.
-        /// For non-string values the raw XML string value will be returned for resources from a .resx source and the result of the <see cref="Object.ToString">ToString</see> method
-        /// for resources from a compiled source.</para>
+        /// return a <see cref="string">string</see> also for non-string objects.
+        /// For non-string values the raw XML string value will be returned for resources from a .resx source; and either the type name, or the result of the <see cref="Object.ToString">ToString</see> method
+        /// for resources from a compiled source, depending on whether the result is of a natively supported known type, and whether the resource is already deserialized.</para>
         /// <para>When <see cref="SafeMode"/> is <see langword="true"/>, then <see cref="O:KGySoft.Resources.HybridResourceManager.GetStream">GetStream</see> and <see cref="GetMetaStream">GetMetaStream</see> methods
-        /// will return a <see cref="MemoryStream"/> for any object.
-        /// For values, which are neither <see cref="MemoryStream"/>, nor <see cref="Array">byte[]</see> instances these methods return a stream wrapper for the same string value
-        /// that is returned by the <see cref="O:KGySoft.Resources.HybridResourceManager.GetString">GetString</see>/<see cref="GetMetaString">GetMetaString</see> methods.</para>
+        /// return a <see cref="MemoryStream"/> for any object.
+        /// For .resx values, which are neither <see cref="MemoryStream"/> nor <see cref="Array">byte[]</see> instances, they return a stream wrapper for the same string value
+        /// that is returned by the <see cref="O:KGySoft.Resources.HybridResourceManager.GetString">GetString</see>/<see cref="GetMetaString">GetMetaString</see> methods.
+        /// And for compiled resources, the <see cref="O:KGySoft.Resources.HybridResourceManager.GetStream">GetStream</see> methods always return the stream for the raw binary data,
+        /// without actually deserializing the resource.</para>
         /// </remarks>
         /// <seealso cref="ResXResourceReader.SafeMode"/>
         /// <seealso cref="ResXResourceManager.SafeMode"/>
@@ -618,19 +632,18 @@ namespace KGySoft.Resources
         /// Returns the value of the specified string resource.
         /// </summary>
         /// <param name="name">The name of the resource to retrieve.</param>
-        /// <returns>
-        /// The value of the resource localized for the caller's current UI culture, or <see langword="null"/> if <paramref name="name" /> cannot be found in a resource set.
-        /// </returns>
+        /// <returns>The value of the resource localized for the caller's current UI culture, or <see langword="null"/> if <paramref name="name" /> cannot be found in a resource set.</returns>
         /// <remarks>
-        /// <para>If <see cref="SafeMode"/> is <see langword="true"/>, then instead of throwing an <see cref="InvalidOperationException"/>
-        /// either the raw XML value (for resources from a .resx source) or the string representation of the object (for resources from a compiled source) will be returned for non-string resources.</para>
+        /// <para>If <see cref="SafeMode"/> is <see langword="true"/>, then instead of throwing an <see cref="InvalidOperationException"/>,
+        /// this method returns either the raw XML value (for resources from a .resx source), or the string representation of the object (for resources from a compiled source) non-string resources.</para>
         /// <para><see cref="string"/> values are not duplicated in memory, regardless the value of the <see cref="CloneValues"/> property.</para>
         /// </remarks>
         /// <exception cref="ArgumentNullException"><paramref name="name"/> is <see langword="null"/>.</exception>
         /// <exception cref="ObjectDisposedException">The <see cref="HybridResourceManager"/> is already disposed.</exception>
-        /// <exception cref="InvalidOperationException"><see cref="SafeMode"/> is <see langword="false"/>  and the type of the resource is not <see cref="string"/>.</exception>
+        /// <exception cref="InvalidOperationException"><see cref="SafeMode"/> is <see langword="false"/>, and the type of the resource is not <see cref="string">string</see>.</exception>
         /// <exception cref="MissingManifestResourceException">No usable set of localized resources has been found, and there are no default culture resources.
         /// For information about how to handle this exception, see the notes under <em>Instantiating a ResXResourceManager object</em> section of the description of the <see cref="ResXResourceManager"/> class.</exception>
+        /// <exception cref="BadImageFormatException">Invalid compiled resource stream.</exception>
         [UnconditionalSuppressMessage("TrimAnalysis", "IL2026:RequiresUnreferencedCode", Justification = "String values never require unreferenced code.")]
         [UnconditionalSuppressMessage("TrimAnalysis", "IL3050:RequiresDynamicCode", Justification = "String values never require dynamic code.")]
         public override string? GetString(string name) => (string?)GetObjectInternal(name, null, true, CloneValues, SafeMode);
@@ -642,19 +655,18 @@ namespace KGySoft.Resources
         /// <param name="culture">An object that represents the culture for which the resource is localized. If the resource is not localized for
         /// this culture, the resource manager uses fallback rules to locate an appropriate resource. If this value is
         /// <see langword="null"/>, the <see cref="CultureInfo" /> object is obtained by using the <see cref="CultureInfo.CurrentUICulture">CultureInfo.CurrentUICulture</see> property.</param>
-        /// <returns>
-        /// The value of the resource localized for the specified <paramref name="culture"/>, or <see langword="null"/> if <paramref name="name" /> cannot be found in a resource set.
-        /// </returns>
+        /// <returns>The value of the resource localized for the specified <paramref name="culture"/>, or <see langword="null"/> if <paramref name="name" /> cannot be found in a resource set.</returns>
         /// <remarks>
-        /// <para>If <see cref="SafeMode"/> is <see langword="true"/>, then instead of throwing an <see cref="InvalidOperationException"/>
-        /// either the raw XML value (for resources from a .resx source) or the string representation of the object (for resources from a compiled source) will be returned for non-string resources.</para>
+        /// <para>If <see cref="SafeMode"/> is <see langword="true"/>, then instead of throwing an <see cref="InvalidOperationException"/>,
+        /// this method returns either the raw XML value (for resources from a .resx source), or the string representation of the object (for resources from a compiled source) non-string resources.</para>
         /// <para><see cref="string"/> values are not duplicated in memory, regardless the value of the <see cref="CloneValues"/> property.</para>
         /// </remarks>
         /// <exception cref="ArgumentNullException"><paramref name="name"/> is <see langword="null"/>.</exception>
         /// <exception cref="ObjectDisposedException">The <see cref="HybridResourceManager"/> is already disposed.</exception>
-        /// <exception cref="InvalidOperationException"><see cref="SafeMode"/> is <see langword="false"/>  and the type of the resource is not <see cref="string"/>.</exception>
+        /// <exception cref="InvalidOperationException"><see cref="SafeMode"/> is <see langword="false"/>, and the type of the resource is not <see cref="string">string</see>.</exception>
         /// <exception cref="MissingManifestResourceException">No usable set of localized resources has been found, and there are no default culture resources.
         /// For information about how to handle this exception, see the notes under <em>Instantiating a ResXResourceManager object</em> section of the description of the <see cref="ResXResourceManager"/> class.</exception>
+        /// <exception cref="BadImageFormatException">Invalid compiled resource stream.</exception>
         [UnconditionalSuppressMessage("TrimAnalysis", "IL2026:RequiresUnreferencedCode", Justification = "String values never require unreferenced code.")]
         [UnconditionalSuppressMessage("TrimAnalysis", "IL3050:RequiresDynamicCode", Justification = "String values never require dynamic code.")]
         public override string? GetString(string name, CultureInfo? culture) => (string?)GetObjectInternal(name, culture, true, CloneValues, SafeMode);
@@ -667,21 +679,19 @@ namespace KGySoft.Resources
         /// A <see cref="MemoryStream"/> object from the specified resource localized for the caller's current UI culture, or <see langword="null"/> if <paramref name="name" /> cannot be found in a resource set.
         /// </returns>
         /// <remarks>
-        /// <para>Depending on the value of the <see cref="CloneValues"/> property, the <see cref="O:KGySoft.Resources.HybridResourceManager.GetObject">GetObject</see> methods return either
-        /// a full copy of the specified resource, or always the same instance. For memory streams none of them are ideal because a full copy duplicates the inner buffer of a possibly large
-        /// array of bytes, whereas returning the same stream instance can cause issues with conflicting positions or disposed state. Therefore, the <see cref="O:KGySoft.Resources.HybridResourceManager.GetStream">GetStream</see> methods
-        /// can be used to obtain a new read-only <see cref="MemoryStream"/> wrapper around the same internal buffer, regardless the current value of the <see cref="CloneValues"/> property.</para>
-        /// <para><see cref="O:KGySoft.Resources.HybridResourceManager.GetStream">GetStream</see> can be used also for byte array resources. However, if the value is returned from compiled resources, then always a new copy of the byte array will be wrapped.</para>
-        /// <para>If <see cref="SafeMode"/> is <see langword="true"/> and <paramref name="name"/> is neither a <see cref="MemoryStream"/> nor a byte array resource, then
-        /// instead of throwing an <see cref="InvalidOperationException"/> the method returns a stream wrapper for the same string value that is returned by the <see cref="O:KGySoft.Resources.HybridResourceManager.GetString">GetString</see> method,
-        /// which will be the raw XML content for non-string resources.</para>
-        /// <note>The internal buffer is tried to be obtained by reflection in the first place. On platforms, which have possibly unknown non-public member names the public APIs are used, which may copy the content in memory.</note>
+        /// <para>This method can be used also for byte array resources, regardless the value of the <see cref="SafeMode"/> property.</para>
+        /// <para>If <see cref="SafeMode"/> is <see langword="true"/>, and the resource represented by <paramref name="name"/> is neither a <see cref="MemoryStream"/> nor a byte array,
+        /// then this method does not throw an <see cref="InvalidOperationException"/>.
+        /// For .resx values, which are neither <see cref="MemoryStream"/> nor <see cref="Array">byte[]</see> instances, it returns a stream wrapper for the same string value
+        /// that is returned by the <see cref="O:KGySoft.Resources.HybridResourceManager.GetString">GetString</see> method.
+        /// And for compiled resources, this method always returns the stream for the raw binary data, without actually deserializing the resource.</para>
         /// </remarks>
         /// <exception cref="ArgumentNullException"><paramref name="name"/> is <see langword="null"/>.</exception>
         /// <exception cref="ObjectDisposedException">The <see cref="HybridResourceManager"/> is already disposed.</exception>
-        /// <exception cref="InvalidOperationException"><see cref="SafeMode"/> is <see langword="false"/> and the type of the resource is neither <see cref="MemoryStream"/> nor <see cref="Array">byte[]</see>.</exception>
+        /// <exception cref="InvalidOperationException"><see cref="SafeMode"/> is <see langword="false"/>, and the type of the resource is neither <see cref="MemoryStream"/> nor <see cref="Array">byte[]</see>.</exception>
         /// <exception cref="MissingManifestResourceException">No usable set of localized resources has been found, and there are no default culture resources.
         /// For information about how to handle this exception, see the notes under <em>Instantiating a ResXResourceManager object</em> section of the description of the <see cref="ResXResourceManager"/> class.</exception>
+        /// <exception cref="BadImageFormatException">Invalid compiled resource stream.</exception>
         public new virtual MemoryStream? GetStream(string name) => GetStream(name, null);
 
         /// <summary>
@@ -691,25 +701,21 @@ namespace KGySoft.Resources
         /// <param name="culture">An object that represents the culture for which the resource is localized. If the resource is not localized for
         /// this culture, the resource manager uses fallback rules to locate an appropriate resource. If this value is
         /// <see langword="null"/>, the <see cref="CultureInfo" /> object is obtained by using the <see cref="CultureInfo.CurrentUICulture">CultureInfo.CurrentUICulture</see> property.</param>
-        /// <returns>
-        /// A <see cref="MemoryStream"/> object from the specified resource localized for the specified <paramref name="culture"/>, or <see langword="null"/> if <paramref name="name" /> cannot be found in a resource set.
-        /// </returns>
+        /// <returns>A <see cref="MemoryStream"/> object from the specified resource localized for the specified <paramref name="culture"/>, or <see langword="null"/> if <paramref name="name" /> cannot be found in a resource set.</returns>
         /// <remarks>
-        /// <para>Depending on the value of the <see cref="CloneValues"/> property, the <see cref="O:KGySoft.Resources.HybridResourceManager.GetObject">GetObject</see> methods return either
-        /// a full copy of the specified resource, or always the same instance. For memory streams none of them are ideal because a full copy duplicates the inner buffer of a possibly large
-        /// array of bytes, whereas returning the same stream instance can cause issues with conflicting positions or disposed state. Therefore, the <see cref="O:KGySoft.Resources.HybridResourceManager.GetStream">GetStream</see> methods
-        /// can be used to obtain a new read-only <see cref="MemoryStream"/> wrapper around the same internal buffer, regardless the current value of the <see cref="CloneValues"/> property.</para>
-        /// <para><see cref="O:KGySoft.Resources.HybridResourceManager.GetStream">GetStream</see> can be used also for byte array resources. However, if the value is returned from compiled resources, then always a new copy of the byte array will be wrapped.</para>
-        /// <para>If <see cref="SafeMode"/> is <see langword="true"/> and <paramref name="name"/> is neither a <see cref="MemoryStream"/> nor a byte array resource, then
-        /// instead of throwing an <see cref="InvalidOperationException"/> the method returns a stream wrapper for the same string value that is returned by the <see cref="O:KGySoft.Resources.HybridResourceManager.GetString">GetString</see> method,
-        /// which will be the raw XML content for non-string resources.</para>
-        /// <note>The internal buffer is tried to be obtained by reflection in the first place. On platforms, which have possibly unknown non-public member names the public APIs are used, which may copy the content in memory.</note>
+        /// <para>This method can be used also for byte array resources, regardless the value of the <see cref="SafeMode"/> property.</para>
+        /// <para>If <see cref="SafeMode"/> is <see langword="true"/>, and the resource represented by <paramref name="name"/> is neither a <see cref="MemoryStream"/> nor a byte array,
+        /// then this method does not throw an <see cref="InvalidOperationException"/>.
+        /// For .resx values, which are neither <see cref="MemoryStream"/> nor <see cref="Array">byte[]</see> instances, it returns a stream wrapper for the same string value
+        /// that is returned by the <see cref="O:KGySoft.Resources.HybridResourceManager.GetString">GetString</see> method.
+        /// And for compiled resources, this method always returns the stream for the raw binary data, without actually deserializing the resource.</para>
         /// </remarks>
         /// <exception cref="ArgumentNullException"><paramref name="name"/> is <see langword="null"/>.</exception>
         /// <exception cref="ObjectDisposedException">The <see cref="HybridResourceManager"/> is already disposed.</exception>
-        /// <exception cref="InvalidOperationException"><see cref="SafeMode"/> is <see langword="false"/> and the type of the resource is neither <see cref="MemoryStream"/> nor <see cref="Array">byte[]</see>.</exception>
+        /// <exception cref="InvalidOperationException"><see cref="SafeMode"/> is <see langword="false"/>, and the type of the resource is neither <see cref="MemoryStream"/> nor <see cref="Array">byte[]</see>.</exception>
         /// <exception cref="MissingManifestResourceException">No usable set of localized resources has been found, and there are no default culture resources.
         /// For information about how to handle this exception, see the notes under <em>Instantiating a ResXResourceManager object</em> section of the description of the <see cref="ResXResourceManager"/> class.</exception>
+        /// <exception cref="BadImageFormatException">Invalid compiled resource stream.</exception>
         [UnconditionalSuppressMessage("TrimAnalysis", "IL2026:RequiresUnreferencedCode", Justification = "Streams never require unreferenced code.")]
         [UnconditionalSuppressMessage("TrimAnalysis", "IL3050:RequiresDynamicCode", Justification = "Streams never require dynamic code.")]
         public new virtual MemoryStream? GetStream(string name, CultureInfo? culture)
@@ -735,21 +741,19 @@ namespace KGySoft.Resources
         /// Returns the value of the specified resource.
         /// </summary>
         /// <param name="name">The name of the resource to get.</param>
-        /// <returns>
-        /// If <see cref="SafeMode"/> is <see langword="true"/>, and the resource is from a .resx content, then the method returns a <see cref="ResXDataNode"/> instance instead of the actual deserialized value.
-        /// Otherwise, returns the value of the resource localized for the caller's current UI culture, or <see langword="null"/> if <paramref name="name" /> cannot be found in a resource set.
-        /// </returns>
+        /// <returns>The value of the resource localized for the caller's current UI culture, or <see langword="null"/> if <paramref name="name" /> cannot be found in a resource set.</returns>
         /// <remarks>
-        /// <para>Depending on the value of the <see cref="CloneValues"/> property, the <see cref="O:KGySoft.Resources.HybridResourceManager.GetObject">GetObject</see> methods return either
-        /// a full copy of the specified resource, or always the same instance. For memory streams and byte arrays none of them are ideal because a full copy duplicates the inner buffer of a possibly large
-        /// array of bytes, whereas returning the same stream instance can cause issues with conflicting positions or disposed state. Therefore, the <see cref="O:KGySoft.Resources.HybridResourceManager.GetStream">GetStream</see> methods
-        /// can be used to obtain a new read-only <see cref="MemoryStream"/> wrapper around the same internal buffer, regardless the current value of the <see cref="CloneValues"/> property.</para>
-        /// <para><see cref="string"/> values are not duplicated in memory, regardless the value of the <see cref="CloneValues"/> property.</para>
+        /// <para>If <see cref="SafeMode"/> is <see langword="true"/>, then instead of the actual deserialized value, this method returns a <see cref="ResXDataNode"/> instance if the resource is from a .resx content,
+        /// or a <see cref="CompiledResourceItem"/> if the resource is from a compiled assembly resource manifest.
+        /// Otherwise, returns the value of the resource, or <see langword="null"/>, if <paramref name="name" /> cannot be found in a resource set.</para>
+        /// <para>Depending on the value of the <see cref="CloneValues"/> property, this method returns either a full copy of the specified resource, or always the same instance.</para>
+        /// <para>Some known types are not duplicated in memory, regardless the value of the <see cref="CloneValues"/> property.</para>
         /// </remarks>
         /// <exception cref="ArgumentNullException"><paramref name="name"/> is <see langword="null"/>.</exception>
         /// <exception cref="ObjectDisposedException">The <see cref="HybridResourceManager"/> is already disposed.</exception>
         /// <exception cref="MissingManifestResourceException">No usable set of localized resources has been found, and there are no default culture resources.
         /// For information about how to handle this exception, see the notes under <em>Instantiating a ResXResourceManager object</em> section of the description of the <see cref="ResXResourceManager"/> class.</exception>
+        /// <exception cref="BadImageFormatException">Invalid compiled resource stream.</exception>
         [RequiresDynamicCode(ResXCommon.UnsafeReadRequiresDynamicCodeMessage)]
         [RequiresUnreferencedCode(ResXCommon.UnsafeReadRequiresUnreferencedCodeMessage)]
         [UnconditionalSuppressMessage("TrimAnalysis", "IL2046:RequiresUnreferencedCodeMismatch", Justification = "Regardless of the base type, it needs [RequiresUnreferencedCode].")]
@@ -763,21 +767,19 @@ namespace KGySoft.Resources
         /// <param name="culture">The culture for which the resource is localized. If the resource is not localized for
         /// this culture, the resource manager uses fallback rules to locate an appropriate resource. If this value is
         /// <see langword="null"/>, the <see cref="CultureInfo" /> object is obtained by using the <see cref="CultureInfo.CurrentUICulture">CultureInfo.CurrentUICulture</see> property.</param>
-        /// <returns>
-        /// If <see cref="SafeMode"/> is <see langword="true"/>, and the resource is from a .resx content, then the method returns a <see cref="ResXDataNode"/> instance instead of the actual deserialized value.
-        /// Otherwise, returns the value of the resource localized for the specified <paramref name="culture"/>, or <see langword="null"/> if <paramref name="name" /> cannot be found in a resource set.
-        /// </returns>
+        /// <returns>The value of the resource localized for the specified <paramref name="culture"/>, or <see langword="null"/> if <paramref name="name" /> cannot be found in a resource set.</returns>
         /// <remarks>
-        /// <para>Depending on the value of the <see cref="CloneValues"/> property, the <see cref="O:KGySoft.Resources.HybridResourceManager.GetObject">GetObject</see> methods return either
-        /// a full copy of the specified resource, or always the same instance. For memory streams and byte arrays none of them are ideal because a full copy duplicates the inner buffer of a possibly large
-        /// array of bytes, whereas returning the same stream instance can cause issues with conflicting positions or disposed state. Therefore, the <see cref="O:KGySoft.Resources.HybridResourceManager.GetStream">GetStream</see> methods
-        /// can be used to obtain a new read-only <see cref="MemoryStream"/> wrapper around the same internal buffer, regardless the current value of the <see cref="CloneValues"/> property.</para>
-        /// <para><see cref="string"/> values are not duplicated in memory, regardless the value of the <see cref="CloneValues"/> property.</para>
+        /// <para>If <see cref="SafeMode"/> is <see langword="true"/>, then instead of the actual deserialized value, this method returns a <see cref="ResXDataNode"/> instance if the resource is from a .resx content,
+        /// or a <see cref="CompiledResourceItem"/> if the resource is from a compiled assembly resource manifest.
+        /// Otherwise, returns the value of the resource, or <see langword="null"/>, if <paramref name="name" /> cannot be found in a resource set.</para>
+        /// <para>Depending on the value of the <see cref="CloneValues"/> property, this method returns either a full copy of the specified resource, or always the same instance.</para>
+        /// <para>Some known types are not duplicated in memory, regardless the value of the <see cref="CloneValues"/> property.</para>
         /// </remarks>
         /// <exception cref="ArgumentNullException"><paramref name="name"/> is <see langword="null"/>.</exception>
         /// <exception cref="ObjectDisposedException">The <see cref="HybridResourceManager"/> is already disposed.</exception>
         /// <exception cref="MissingManifestResourceException">No usable set of localized resources has been found, and there are no default culture resources.
         /// For information about how to handle this exception, see the notes under <em>Instantiating a ResXResourceManager object</em> section of the description of the <see cref="ResXResourceManager"/> class.</exception>
+        /// <exception cref="BadImageFormatException">Invalid compiled resource stream.</exception>
         [RequiresDynamicCode(ResXCommon.UnsafeReadRequiresDynamicCodeMessage)]
         [RequiresUnreferencedCode(ResXCommon.UnsafeReadRequiresUnreferencedCodeMessage)]
         [UnconditionalSuppressMessage("TrimAnalysis", "IL2046:RequiresUnreferencedCodeMismatch", Justification = "Unlike the base type, the interface needs it.")]
@@ -838,18 +840,17 @@ namespace KGySoft.Resources
         /// <param name="name">The name of the metadata to retrieve.</param>
         /// <param name="culture">An object that represents the culture for which the metadata should be returned.
         /// If this value is <see langword="null" />, the <see cref="CultureInfo" /> object is obtained by using the <see cref="CultureInfo.InvariantCulture" /> property.
-        /// Unlike in case of <see cref="O:KGySoft.Resources.HybridResourceManager.GetString">GetString</see> method, no fallback is used if the metadata is not found in the specified culture. This parameter is optional.
+        /// Unlike in case of the <see cref="O:KGySoft.Resources.HybridResourceManager.GetString">GetString</see> method, no fallback is used if the metadata is not found in the resource set of the specified culture. This parameter is optional.
         /// <br/>Default value: <see langword="null"/>.</param>
-        /// <returns>
-        /// The value of the metadata of the specified culture, or <see langword="null"/> if <paramref name="name" /> cannot be found in a resource set.
-        /// </returns>
+        /// <returns>The value of the metadata of the specified culture, or <see langword="null"/> if <paramref name="name" /> cannot be found in a resource set.</returns>
         /// <remarks>
-        /// <para>If <see cref="SafeMode"/> is <see langword="true"/> and <paramref name="name"/> is a non-<see langword="string"/> metadata, then
-        /// instead of throwing an <see cref="InvalidOperationException"/> the method returns the underlying raw XML content of the metadata.</para>
+        /// <para>If <see cref="SafeMode"/> is <see langword="true"/>, and the metadata represented by <paramref name="name"/> is not a <see cref="string">string</see>, then
+        /// instead of throwing an <see cref="InvalidOperationException"/>, this method returns the underlying raw XML content of the metadata.</para>
+        /// <para><see cref="string"/> values are not duplicated in memory, regardless the value of the <see cref="CloneValues"/> property.</para>
         /// </remarks>
         /// <exception cref="ArgumentNullException"><paramref name="name"/> is <see langword="null"/>.</exception>
         /// <exception cref="ObjectDisposedException">The <see cref="HybridResourceManager"/> is already disposed.</exception>
-        /// <exception cref="InvalidOperationException"><see cref="SafeMode"/> is <see langword="false"/> and the type of the metadata is not <see cref="string"/>.</exception>
+        /// <exception cref="InvalidOperationException"><see cref="SafeMode"/> is <see langword="false"/> and the type of the metadata is not <see cref="string">string</see>.</exception>
         /// <exception cref="MissingManifestResourceException">No usable set of localized resources has been found, and there are no default culture resources.
         /// For information about how to handle this exception, see the notes under <em>Instantiating a ResXResourceManager object</em> section of the description of the <see cref="ResXResourceManager"/> class.</exception>
         [UnconditionalSuppressMessage("TrimAnalysis", "IL2026:RequiresUnreferencedCode", Justification = "String values never require unreferenced code.")]
@@ -862,17 +863,11 @@ namespace KGySoft.Resources
         /// <param name="name">The name of the metadata to retrieve.</param>
         /// <param name="culture">An object that represents the culture for which the metadata should be returned.
         /// If this value is <see langword="null"/>, the <see cref="CultureInfo" /> object is obtained by using the <see cref="CultureInfo.InvariantCulture">CultureInfo.InvariantCulture</see> property.
-        /// Unlike in case of <see cref="O:KGySoft.Resources.HybridResourceManager.GetStream">GetStream</see> methods, no fallback is used if the metadata is not found in the specified culture. This parameter is optional.
+        /// Unlike in case of the <see cref="O:KGySoft.Resources.HybridResourceManager.GetStream">GetStream</see> methods, no fallback is used if the metadata is not found in the resource set of the specified culture. This parameter is optional.
         /// <br/>Default value: <see langword="null"/>.
         /// </param>
-        /// <returns>
-        /// A <see cref="MemoryStream"/> object from the specified metadata, or <see langword="null"/> if <paramref name="name" /> cannot be found in a resource set.
-        /// </returns>
+        /// <returns>A <see cref="MemoryStream"/> object from the specified metadata, or <see langword="null"/> if <paramref name="name" /> cannot be found in a resource set.</returns>
         /// <remarks>
-        /// <para>Depending on the value of the <see cref="CloneValues"/> property, the <see cref="GetMetaObject">GetMetaObject</see> method returns either
-        /// a full copy of the specified metadata, or always the same instance. For memory streams none of them are ideal because a full copy duplicates the inner buffer of a possibly large
-        /// array of bytes, whereas returning the same stream instance can cause issues with conflicting positions or disposed state. Therefore, the <see cref="GetMetaStream">GetMetaStream</see> method
-        /// can be used to obtain a new read-only <see cref="MemoryStream"/> wrapper around the same internal buffer, regardless the current value of the <see cref="CloneValues"/> property.</para>
         /// <para><see cref="GetMetaStream">GetMetaStream</see> can be used also for byte array metadata.</para>
         /// <para>If <see cref="SafeMode"/> is <see langword="true"/> and <paramref name="name"/> is neither a <see cref="MemoryStream"/> nor a byte array metadata, then
         /// instead of throwing an <see cref="InvalidOperationException"/> the method returns a stream wrapper for the same string value that is returned by the <see cref="O:KGySoft.Resources.HybridResourceManager.GetString">GetString</see> methods,
@@ -880,7 +875,7 @@ namespace KGySoft.Resources
         /// </remarks>
         /// <exception cref="ArgumentNullException"><paramref name="name"/> is <see langword="null"/>.</exception>
         /// <exception cref="ObjectDisposedException">The <see cref="HybridResourceManager"/> is already disposed.</exception>
-        /// <exception cref="InvalidOperationException"><see cref="SafeMode"/> is <see langword="false"/> and the type of the metadata is neither <see cref="MemoryStream"/> nor <see cref="Array">byte[]</see>.</exception>
+        /// <exception cref="InvalidOperationException"><see cref="SafeMode"/> is <see langword="false"/>, and the type of the metadata is neither <see cref="MemoryStream"/> nor <see cref="Array">byte[]</see>.</exception>
         /// <exception cref="MissingManifestResourceException">No usable set of localized resources has been found, and there are no default culture resources.
         /// For information about how to handle this exception, see the notes under <em>Instantiating a ResXResourceManager object</em> section of the description of the <see cref="ResXResourceManager"/> class.</exception>
         [UnconditionalSuppressMessage("TrimAnalysis", "IL2026:RequiresUnreferencedCode", Justification = "Streams never require unreferenced code.")]
@@ -897,12 +892,15 @@ namespace KGySoft.Resources
         /// <param name="name">The name of the metadata to retrieve.</param>
         /// <param name="culture">An object that represents the culture for which the metadata should be returned.
         /// If this value is <see langword="null" />, the <see cref="CultureInfo" /> object is obtained by using the <see cref="CultureInfo.InvariantCulture">CultureInfo.InvariantCulture</see> property.
-        /// Unlike in case of <see cref="O:KGySoft.Resources.HybridResourceManager.GetObject">GetObject</see> method, no fallback is used if the metadata is not found in the specified culture. This parameter is optional.
+        /// Unlike in case of the <see cref="O:KGySoft.Resources.HybridResourceManager.GetObject">GetObject</see> method, no fallback is used if the metadata is not found in the resource set of the specified culture. This parameter is optional.
         /// <br/>Default value: <see langword="null"/>.</param>
-        /// <returns>
-        /// If <see cref="SafeMode"/> is <see langword="true"/>, then the method returns a <see cref="ResXDataNode"/> instance instead of the actual deserialized value.
-        /// Otherwise, returns the value of the metadata localized for the specified <paramref name="culture"/>, or <see langword="null"/> if <paramref name="name" /> cannot be found in a resource set.
-        /// </returns>
+        /// <returns>The value of the metadata of the specified culture, or <see langword="null"/> if <paramref name="name" /> cannot be found in the resource set of the specified culture.</returns>
+        /// <remarks>
+        /// <para>If <see cref="SafeMode"/> is <see langword="true"/>, then the method returns a <see cref="ResXDataNode"/> instance instead of the actual deserialized value.
+        /// Otherwise, returns the value of the metadata localized for the specified <paramref name="culture"/>, or <see langword="null"/> if <paramref name="name" /> cannot be found in the resource set of the specified culture.</para>
+        /// <para>Depending on the value of the <see cref="CloneValues"/> property, this method returns either a full copy of the specified metadata, or always the same instance.</para>
+        /// <para>Some known types are not duplicated in memory, regardless the value of the <see cref="CloneValues"/> property.</para>
+        /// </remarks>
         /// <exception cref="ArgumentNullException"><paramref name="name"/> is <see langword="null"/>.</exception>
         /// <exception cref="ObjectDisposedException">The <see cref="HybridResourceManager"/> is already disposed.</exception>
         /// <exception cref="MissingManifestResourceException">No usable set of localized resources has been found, and there are no default culture resources.

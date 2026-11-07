@@ -31,6 +31,7 @@ using NUnit.Framework;
 #endregion
 
 #region Used Aliases
+using ResXDataNode = KGySoft.Resources.ResXDataNode;
 #if NET35
 using ResXResourceSet = KGySoft.Resources.ResXResourceSet;
 #endif
@@ -274,6 +275,21 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
             Assert.AreSame(hybrid, manager.GetObject(resName, huHU)); // returned from cached lastUsedResourceSet
             Assert.AreSame(hybrid, manager.GetObject(resName, hu)); // returned from cached proxy in resourceSets
             Assert.AreSame(hybrid, manager.GetObject(resName, inv)); // returned from cached non-proxy in resourceSets
+        }
+
+        [Test]
+        public void GetObjectSafeTest()
+        {
+            var manager = new HybridResourceManager(compiledBaseName, GetType().Assembly, resXBaseName) { SafeMode = true };
+            var resName = "TestString";
+
+            manager.Source = ResourceManagerSources.CompiledOnly;
+            var compiled = manager.GetObject(resName, inv);
+            Assert.IsInstanceOf<CompiledResourceItem>(compiled);
+
+            manager.Source = ResourceManagerSources.ResXOnly;
+            var resx = manager.GetObject(resName, inv);
+            Assert.IsInstanceOf<ResXDataNode>(resx);
         }
 
         [Test]

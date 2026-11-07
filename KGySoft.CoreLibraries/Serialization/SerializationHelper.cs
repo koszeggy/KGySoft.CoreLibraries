@@ -221,6 +221,40 @@ namespace KGySoft.Serialization
             return KnownSimpleTypes.TryGetValue(typeName, out result);
         }
 
+        /// <summary>
+        /// Can be used in safe mode, when there is no expected type.
+        /// Should be called from TypeResolver rather than calling ResolveKnownType directly,
+        /// so modifiers (e.g. array), and possible assembly names in a type name are handled automatically.
+        /// It throws an exception if the resolve was unsuccessful (can be suppressed by options), so no other than a set of known types will be resolved.
+        /// </summary>
+        internal static Type ResolveKnownType(AssemblyName? asmName, string typeName)
+        {
+            if (TryGetKnownSimpleType(typeName, out Type? result))
+            {
+                if (asmName == null)
+                    return result;
+
+#if NETFRAMEWORK
+                // GetName requires FileIOPermission under .NET Framework
+                AssemblyName actualAsmName = new AssemblyName(result.Assembly.FullName!);
+#else
+                AssemblyName actualAsmName = result.Assembly.GetName();
+#endif
+                if (AssemblyResolver.IdentityMatches(actualAsmName, asmName, false))
+                    return result;
+
+                var legacyName = AssemblyResolver.GetForwardedAssemblyName(result);
+                if (legacyName.IsCoreIdentity && AssemblyResolver.IsCoreLibAssemblyName(asmName.Name)
+                    || legacyName.ForwardedAssemblyName != null && AssemblyResolver.IdentityMatches(new AssemblyName(legacyName.ForwardedAssemblyName), asmName, true))
+                {
+                    return result;
+                }
+            }
+
+            // Can be suppressed by TypeResolver but the caller will throw a customized exception for null
+            throw new InvalidOperationException();
+        }
+
         #endregion
 
         #region Private Methods

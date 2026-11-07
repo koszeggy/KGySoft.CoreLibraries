@@ -53,7 +53,7 @@
 ===================================
 ! ICommandBinding interface:
   ! New AddSource overloads for better AOT support. Not a breaking change on .NET [Core] and .NET Standard 2.1
-    platforms, where they maps to the previously existing nongeneric overload. But as this interface is not meant to
+    platforms, where they map to the previously existing nongeneric overload. But as this interface is not meant to
     be implemented by consumers, it would hardly break even when targeting .NET Framework / Standard 2.0 platforms.
 + Command class:
   + New CreateBinding/CreatePropertyBinding/CreateSynchronizedPropertyBinding/CreateTwoWayPropertyBinding overloads
@@ -77,7 +77,7 @@
 ! KGySoft.Resources namespace:
 ==============================
 ! The types of this namespace are no longer serializable by IFormatter serializers.
-! ResXResourceSet/ResXResourceManager/HybridResourceManager/DynamiResourceManager classes:
+! ResXResourceSet/ResXResourceManager/HybridResourceManager/DynamicResourceManager classes:
   ! GetString methods: When called for natively not supported non-string resources in safe mode, the result may be
     different in JITed and in AOT mode if the raw XML value has not been generated yet (for a newly added resource,
     for example). It's because it's not expected for the GetString methods to throw any exception in safe mode, in
@@ -85,9 +85,24 @@
     that a natively not supported type can be converted to a string, and since GetString methods are supposed to
     work without requiring unreferenced or dynamic code, they may just return the ToString of the underlying value
     if the raw XML value is not available.
-  + GetObjectMethods: When SafeMode is false, supporting BinaryFormatter-serialized resources even in .NET 8.0 and
+  ! GetObject methods: When SafeMode is false, supporting BinaryFormatter-serialized resources even in .NET 8.0 and
     above. By default, it still throws an exception, but the error message tells how to enable the deserialization
     of such resources.
+! HybridResourceManager/DynamicResourceManager classes:
+  ! GetObject methods: When SafeMode is true, they do not return the deserialized value even for compiled binary
+    resources. Instead, they return a new CompiledResourceItem instance. This is similar to the ResXResourceDataNode
+    type for .resx resources, and allow to examine the type and the raw data of the resource before deserialization.
+  ! GetResourceSet/GetExpandoResourceSet methods:
+    ! If the SafeMode property of the parent resource manager was true, the GetObject method of the returned
+       resource sets work similarly to the GetObject method of the resource managers.
+    ! If the SafeMode property of the parent resource manager was true, the GetEnumerator method of the returned
+       resource sets return an IDictionaryEnumerator, whose Value property is a CompiledResourceItem for compiled
+       resources, rather than actual deserialized value. This is similar to the already existing behavior of
+       returning ResXResourceDataNode instances for .resx resources in safe mode.
+  + New IgnoreBinaryParseErrors property: Similar to the already existing IgnoreResXParseErrors property, but for
+    compiled binary resources.
++ New CompiledResourceItem class: allows examining a compiled binary resource entry before actually deserializing
+  it. See also the HybridResourceManager/DynamicResourceManager changes above.
 + ResXDataNode class:
   + New constructor overload
   + Supporting the NFloat type natively in non-compatible mode (.NET 6.0 and above)

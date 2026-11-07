@@ -866,40 +866,6 @@ namespace KGySoft.Resources
         [RequiresUnreferencedCode(TypeResolver.RequiresUnreferencedCode)]
         private static Type? ResolveType(string assemblyQualifiedName, ITypeResolutionService? typeResolver, bool safeMode, Type? expectedType)
         {
-            #region Local Methods
-
-            // Only in safeMode, when there is no expected type.
-            // Used from TypeResolver rather than calling ResolveKnownType directly so modifiers (e.g. array) are handled automatically.
-            static Type ResolveKnownType(AssemblyName? asmName, string typeName)
-            {
-                if (SerializationHelper.TryGetKnownSimpleType(typeName, out Type? result))
-                {
-                    if (asmName == null)
-                        return result;
-
-#if NETFRAMEWORK
-                    // GetName requires FileIOPermission under .NET Framework
-                    AssemblyName actualAsmName = new AssemblyName(result.Assembly.FullName!);
-#else
-                    AssemblyName actualAsmName = result.Assembly.GetName();
-#endif
-                    if (AssemblyResolver.IdentityMatches(actualAsmName, asmName, false))
-                        return result;
-
-                    var legacyName = AssemblyResolver.GetForwardedAssemblyName(result);
-                    if (legacyName.IsCoreIdentity && AssemblyResolver.IsCoreLibAssemblyName(asmName.Name)
-                        || legacyName.ForwardedAssemblyName != null && AssemblyResolver.IdentityMatches(new AssemblyName(legacyName.ForwardedAssemblyName), asmName, true))
-                    {
-                        return result;
-                    }
-                }
-
-                // Will be suppressed by TypeResolver but the caller will throw a customized exception for null
-                throw new InvalidOperationException();
-            }
-
-            #endregion
-
             // Mapping WinForms refs to KGySoft ones.
             if (IsFileRef(assemblyQualifiedName) && (expectedType is null || expectedType == typeof(ResXFileRef)))
                 return typeof(ResXFileRef);
@@ -926,7 +892,7 @@ namespace KGySoft.Resources
                 }
                 else if (safeMode)
                     // immediate return because file ref/null ref is never accepted there
-                    return TypeResolver.ResolveType(assemblyQualifiedName, ResolveKnownType, ResolveTypeOptions.None);
+                    return TypeResolver.ResolveType(assemblyQualifiedName, SerializationHelper.ResolveKnownType, ResolveTypeOptions.None);
                 else
                     result = TypeResolver.ResolveType(assemblyQualifiedName, null, ResolveTypeOptions.AllowPartialAssemblyMatch | ResolveTypeOptions.TryToLoadAssemblies);
             }
@@ -1103,7 +1069,7 @@ namespace KGySoft.Resources
         {
             object? result = DoGetValue(null, null, cleanupRawData, true, expectedType);
             if (result is not null && expectedType?.CanAcceptValue(result) == false)
-                Throw.ArgumentException(Res.ResourcesTypeMismatch(Name, expectedType, result.GetType()));
+                Throw.ArgumentException(Argument.expectedType, Res.ResourcesTypeMismatch(Name, expectedType, result.GetType()));
             return result;
         }
 
@@ -1849,7 +1815,7 @@ namespace KGySoft.Resources
             if (mimeType.In(ResXCommon.BinSerializedMimeTypes))
             {
                 if (safeMode)
-                    Throw.SerializationException(Res.ResourcesBinaryFormatterSafeModeNotSupported(dataNodeInfo.Name, dataNodeInfo.Line, dataNodeInfo.Column));
+                    Throw.SerializationException(Res.ResourcesBinaryFormatterSafeModeNotSupported(dataNodeInfo.Name));
                 return DeserializeByBinaryFormatter(dataNodeInfo, typeResolver);
             }
 

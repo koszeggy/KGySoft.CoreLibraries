@@ -416,8 +416,7 @@ namespace KGySoft.Resources
         public string? FileName => origFileName;
 
         /// <summary>
-        /// Gets or sets whether the <see cref="ResXResourceSet"/> works in safe mode. In safe mode the retrieved
-        /// objects are not deserialized automatically.
+        /// Gets or sets whether the <see cref="ResXResourceSet"/> works in safe mode. In safe mode the retrieved objects are not deserialized automatically.
         /// <br/>Default value: <see langword="false"/>.
         /// </summary>
         /// <remarks>
@@ -425,7 +424,7 @@ namespace KGySoft.Resources
         /// return <see cref="ResXDataNode"/> instances instead of deserialized objects. You can retrieve the deserialized objects by calling
         /// the <see cref="ResXDataNode.GetValue">ResXDataNode.GetValue</see> or <see cref="O:KGySoft.Resources.ResXDataNode.GetValueSafe">ResXDataNode.GetValueSafe</see> methods.</para>
         /// <para>When <see cref="SafeMode"/> is <see langword="true"/>, then <see cref="O:KGySoft.Resources.ResXResourceSet.GetString">GetString</see> and <see cref="GetMetaString">GetMetaString</see> methods
-        /// will return a <see cref="string"/> also for non-string objects. For non-string elements the raw XML string value will be returned.</para>
+        /// will return a <see cref="string">string</see> also for non-string objects. For non-string elements the raw XML string value will be returned.</para>
         /// <para>If <see cref="SafeMode"/> is <see langword="true"/>, then <see cref="AutoFreeXmlData"/> property is ignored. The raw XML data of a node
         /// can be freed when calling the <see cref="ResXDataNode.GetValue">ResXDataNode.GetValue</see> method.</para>
         /// <para>For examples see the documentation of the <see cref="ResXResourceSet"/> class.</para>
@@ -752,13 +751,13 @@ namespace KGySoft.Resources
         /// Searches for a resource object with the specified <paramref name="name"/>.
         /// </summary>
         /// <param name="name">Case-sensitive name of the resource to search for.</param>
-        /// <returns>
-        /// The requested resource, or when <see cref="SafeMode"/> is <see langword="true"/>, a <see cref="ResXDataNode"/> instance
-        /// from which the resource can be obtained. If the requested <paramref name="name"/> cannot be found, <see langword="null"/> is returned.
-        /// </returns>
+        /// <returns>The value of the metadata, or <see langword="null"/>, if <paramref name="name" /> cannot be found in this resource set.</returns>
         /// <remarks>
-        /// <para>When <see cref="SafeMode"/> is <see langword="true"/>, the returned object is a <see cref="ResXDataNode"/> instance from which the resource can be obtained.</para>
-        /// <para>For examples, see the description of the <see cref="ResXResourceSet"/> class</para>
+        /// <para>If <see cref="SafeMode"/> is <see langword="true"/>, this method returns a <see cref="ResXDataNode"/> instance, from which the resource can be obtained.
+        /// For examples, see the description of the <see cref="ResXResourceSet"/> class.</para>
+        /// <para>Depending on the value of the <see cref="CloneValues"/> property, this method returns either a full copy of the specified resource, or always the same instance.</para>
+        /// <para>Some known types are not duplicated in memory, regardless the value of the <see cref="CloneValues"/> property.</para>
+        /// <note type="tip">For examples, see the description of the <see cref="ResXResourceSet"/> class.</note>
         /// </remarks>
         /// <exception cref="ArgumentNullException"><paramref name="name"/> is <see langword="null"/>.</exception>
         /// <exception cref="ObjectDisposedException">The <see cref="ResXResourceSet"/> is already disposed.</exception>
@@ -773,13 +772,12 @@ namespace KGySoft.Resources
         /// </summary>
         /// <param name="name">Name of the resource to search for.</param>
         /// <param name="ignoreCase">Indicates whether the case of the specified <paramref name="name"/> should be ignored.</param>
-        /// <returns>
-        /// The requested resource, or when <see cref="SafeMode"/> is <see langword="true"/>, a <see cref="ResXDataNode"/> instance
-        /// from which the resource can be obtained. If the requested <paramref name="name"/> cannot be found, <see langword="null"/> is returned.
-        /// </returns>
+        /// <returns>The value of the resource, or <see langword="null"/>, if <paramref name="name" /> cannot be found in this resource set.</returns>
         /// <remarks> 
-        /// <para>When <see cref="SafeMode"/> is <see langword="true"/>, the returned object is a <see cref="ResXDataNode"/> instance from which the resource can be obtained.</para>
-        /// <para>For examples, see the description of the <see cref="ResXResourceSet"/> and <see cref="ResXDataNode"/> classes.</para>
+        /// <para>If <see cref="SafeMode"/> is <see langword="true"/>, this method returns a <see cref="ResXDataNode"/> instance, from which the resource can be obtained.</para>
+        /// <para>Depending on the value of the <see cref="CloneValues"/> property, this method returns either a full copy of the specified resource, or always the same instance.</para>
+        /// <para>Some known types are not duplicated in memory, regardless the value of the <see cref="CloneValues"/> property.</para>
+        /// <note type="tip">For examples, see the description of the <see cref="ResXResourceSet"/> class.</note>
         /// </remarks>
         /// <exception cref="ArgumentNullException"><paramref name="name"/> is <see langword="null"/>.</exception>
         /// <exception cref="ObjectDisposedException">The <see cref="ResXResourceSet"/> is already disposed.</exception>
@@ -790,16 +788,15 @@ namespace KGySoft.Resources
         public override object? GetObject(string name, bool ignoreCase) => GetValueInternal(name, ignoreCase, false, safeMode, cloneValues, resources, ref resourcesIgnoreCase);
 
         /// <summary>
-        /// Searches for a <see cref="string" /> resource with the specified <paramref name="name"/>.
+        /// Searches for a <see cref="string">string</see> resource with the specified <paramref name="name"/>.
         /// </summary>
         /// <param name="name">Name of the resource to search for.</param>
-        /// <returns>
-        /// The <see cref="string"/> value of a resource.
-        /// If <see cref="SafeMode"/> is <see langword="false"/>, an <see cref="InvalidOperationException"/> will be thrown for
-        /// non-string resources. If <see cref="SafeMode"/> is <see langword="true"/>, the raw XML value will be returned for non-string resources.
-        /// </returns>
+        /// <returns>The <see cref="string">string</see> value of the resource, or <see langword="null"/>, if <paramref name="name" /> cannot be found in this resource set.</returns>
         /// <remarks>
-        /// <para>For examples, see the description of the <see cref="ResXResourceSet"/> class.</para>
+        /// <para>If <see cref="SafeMode"/> is <see langword="true"/>, and the metadata represented by <paramref name="name"/> is not a <see cref="string">string</see>, then
+        /// instead of throwing an <see cref="InvalidOperationException"/>, this method returns the underlying raw XML content of the metadata.</para>
+        /// <para><see cref="string"/> values are not duplicated in memory, regardless the value of the <see cref="CloneValues"/> property.</para>
+        /// <note type="tip">For examples, see the description of the <see cref="ResXResourceSet"/> class.</note>
         /// </remarks>
         /// <exception cref="ArgumentNullException"><paramref name="name"/> is <see langword="null"/>.</exception>
         /// <exception cref="ObjectDisposedException">The <see cref="ResXResourceSet"/> is already disposed.</exception>
@@ -809,17 +806,16 @@ namespace KGySoft.Resources
         public override string? GetString(string name) => (string?)GetValueInternal(name, false, true, safeMode, cloneValues, resources, ref resourcesIgnoreCase);
 
         /// <summary>
-        /// Searches for a <see cref="string" /> resource with the specified <paramref name="name"/>.
+        /// Searches for a <see cref="string">string</see> resource with the specified <paramref name="name"/>.
         /// </summary>
         /// <param name="name">Name of the resource to search for.</param>
         /// <param name="ignoreCase">Indicates whether the case of the specified <paramref name="name"/> should be ignored.</param>
-        /// <returns>
-        /// The <see cref="string"/> value of a resource.
-        /// If <see cref="SafeMode"/> is <see langword="false"/>, an <see cref="InvalidOperationException"/> will be thrown for
-        /// non-string resources. If <see cref="SafeMode"/> is <see langword="true"/>, the raw XML value will be returned for non-string resources.
-        /// </returns>
+        /// <returns>The <see cref="string">string</see> value of the resource, or <see langword="null"/>, if <paramref name="name" /> cannot be found in this resource set.</returns>
         /// <remarks>
-        /// <para>For examples, see the description of the <see cref="ResXResourceSet"/> class.</para>
+        /// <para>If <see cref="SafeMode"/> is <see langword="true"/>, and the metadata represented by <paramref name="name"/> is not a <see cref="string">string</see>, then
+        /// instead of throwing an <see cref="InvalidOperationException"/>, this method returns the underlying raw XML content of the metadata.</para>
+        /// <para><see cref="string"/> values are not duplicated in memory, regardless the value of the <see cref="CloneValues"/> property.</para>
+        /// <note type="tip">For examples, see the description of the <see cref="ResXResourceSet"/> class.</note>
         /// </remarks>
         /// <exception cref="ArgumentNullException"><paramref name="name"/> is <see langword="null"/>.</exception>
         /// <exception cref="ObjectDisposedException">The <see cref="ResXResourceSet"/> is already disposed.</exception>
@@ -834,13 +830,11 @@ namespace KGySoft.Resources
         /// <param name="name">Name of the metadata to search for.</param>
         /// <param name="ignoreCase">Indicates whether the case of the specified <paramref name="name"/> should be ignored. This parameter is optional
         /// <br/>Default value: <see langword="false"/></param>
-        /// <returns>
-        /// The requested metadata, or when <see cref="SafeMode"/> is <see langword="true"/>, a <see cref="ResXDataNode"/> instance
-        /// from which the metadata can be obtained. If the requested <paramref name="name"/> cannot be found, <see langword="null"/> is returned.
-        /// </returns>
+        /// <returns>The value of the metadata, or <see langword="null"/>, if <paramref name="name" /> cannot be found in this resource set.</returns>
         /// <remarks>
-        /// When <see cref="SafeMode"/> is <see langword="true"/>, the returned object is a <see cref="ResXDataNode"/> instance
-        /// from which the metadata can be obtained.
+        /// <para>If <see cref="SafeMode"/> is <see langword="true"/>, this method returns a <see cref="ResXDataNode"/> instance, from which the metadata can be obtained.</para>
+        /// <para>Depending on the value of the <see cref="CloneValues"/> property, this method returns either a full copy of the specified metadata, or always the same instance.</para>
+        /// <para>Some known types are not duplicated in memory, regardless the value of the <see cref="CloneValues"/> property.</para>
         /// </remarks>
         /// <exception cref="ArgumentNullException"><paramref name="name"/> is <see langword="null"/>.</exception>
         /// <exception cref="ObjectDisposedException">The <see cref="ResXResourceSet"/> is already disposed.</exception>
@@ -854,11 +848,12 @@ namespace KGySoft.Resources
         /// <param name="name">Name of the metadata to search for.</param>
         /// <param name="ignoreCase">Indicates whether the case of the specified <paramref name="name"/> should be ignored. This parameter is optional
         /// <br/>Default value: <see langword="false"/></param>
-        /// <returns>
-        /// The <see cref="string"/> value of a metadata.
-        /// If <see cref="SafeMode"/> is <see langword="false"/>, an <see cref="InvalidOperationException"/> will be thrown for
-        /// non-string metadata. If <see cref="SafeMode"/> is <see langword="true"/>, the raw XML value will be returned for non-string metadata.
-        /// </returns>
+        /// <returns>The <see cref="string">string</see> value of the metadata, or <see langword="null"/>, if <paramref name="name" /> cannot be found in this resource set.</returns>
+        /// <remarks>
+        /// <para>If <see cref="SafeMode"/> is <see langword="true"/>, and the metadata represented by <paramref name="name"/> is not a <see cref="string">string</see>, then
+        /// instead of throwing an <see cref="InvalidOperationException"/>, this method returns the underlying raw XML content of the metadata.</para>
+        /// <para><see cref="string"/> values are not duplicated in memory, regardless the value of the <see cref="CloneValues"/> property.</para>
+        /// </remarks>
         /// <exception cref="ArgumentNullException"><paramref name="name"/> is <see langword="null"/>.</exception>
         /// <exception cref="ObjectDisposedException">The <see cref="ResXResourceSet"/> is already disposed.</exception>
         /// <exception cref="InvalidOperationException"><see cref="SafeMode"/> is <see langword="false"/> and the type of the metadata is not <see cref="string"/>.</exception>

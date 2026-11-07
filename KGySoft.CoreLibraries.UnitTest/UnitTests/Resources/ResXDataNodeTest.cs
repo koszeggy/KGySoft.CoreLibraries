@@ -184,7 +184,7 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
             var nodeRaw = new ResXDataNode(info, null);
 
             AssertThrows<SerializationException>(() => nodeRaw.GetValue(resolver), asmName);
-            AssertThrows<SerializationException>(() => nodeRaw.GetValueSafe(), Res.ResourcesBinaryFormatterSafeModeNotSupported(nodeRaw.Name, 0, 0));
+            AssertThrows<SerializationException>(() => nodeRaw.GetValueSafe(), Res.ResourcesBinaryFormatterSafeModeNotSupported(nodeRaw.Name));
         }
 
         [TestCase(false)]

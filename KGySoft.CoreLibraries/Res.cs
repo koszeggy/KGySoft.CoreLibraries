@@ -1153,8 +1153,8 @@ namespace KGySoft
         /// Deserialization of this resource will still not be supported in safe mode.</summary>
         internal static string ResourcesBinaryFormatterDisabled(string name) => Get("Resources_BinaryFormatterDisabledFormat", name);
 
-        /// <summary>In safe mode it is not allowed to deserialize resource "{0}", because it was serialized by BinaryFormatter. Line {1}, position {2}.</summary>
-        internal static string ResourcesBinaryFormatterSafeModeNotSupported(string name, int line, int pos) => Get("Resources_BinaryFormatterSafeModeNotSupportedFormat", name, line, pos);
+        /// <summary>In safe mode it is not allowed to deserialize resource "{0}", because it was serialized by BinaryFormatter.</summary>
+        internal static string ResourcesBinaryFormatterSafeModeNotSupported(string name) => Get("Resources_BinaryFormatterSafeModeNotSupportedFormat", name);
 
         /// <summary>Unsupported ResX reader "{0}" at line {1}, position {2}.</summary>
         internal static string ResourcesResXReaderNotSupported(string reader, int line, int pos) => Get("Resources_ResXReaderNotSupportedFormat", reader, line, pos);

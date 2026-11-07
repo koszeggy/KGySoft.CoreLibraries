@@ -118,6 +118,7 @@ namespace KGySoft
 
         [MethodImpl(MethodImplOptions.NoInlining)][ContractAnnotation("=> halt")][DoesNotReturn]internal static void TypeLoadException(string message) => throw CreateTypeLoadException(message);
         [MethodImpl(MethodImplOptions.NoInlining)][ContractAnnotation("=> halt")][DoesNotReturn]internal static void TypeLoadException(string message, Exception inner) => throw CreateTypeLoadException(message, inner);
+        [MethodImpl(MethodImplOptions.NoInlining)][ContractAnnotation("=> halt")][DoesNotReturn]internal static T TypeLoadException<T>(string message) => throw CreateTypeLoadException(message);
 
         [MethodImpl(MethodImplOptions.NoInlining)][ContractAnnotation("=> halt")][DoesNotReturn]internal static void FileNotFoundException(string message, string fileName) => throw new FileNotFoundException(message, fileName);
 
