@@ -103,6 +103,8 @@
     compiled binary resources.
 + New CompiledResourceItem class: allows examining a compiled binary resource entry before actually deserializing
   it. See also the HybridResourceManager/DynamicResourceManager changes above.
++ New CompiledResourceFormat enum
++ New ResourceTypeCode enum
 + ResXDataNode class:
   + New constructor overload
   + Supporting the NFloat type natively in non-compatible mode (.NET 6.0 and above)

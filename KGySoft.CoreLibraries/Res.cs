@@ -1191,14 +1191,14 @@ namespace KGySoft
         /// <summary>Attempting to convert type "{0}" from string on line {1}, position {2} has failed: {3}</summary>
         internal static string ResourcesConvertFromStringNotSupportedAt(string typeName, int line, int pos, string message) => Get("Resources_ConvertFromStringNotSupportedAtFormat", typeName, line, pos, message);
 
-        /// <summary>Converting from string is not supported by {0}.</summary>
-        internal static string ResourcesConvertFromStringNotSupported(Type converterType) => Get("Resources_ConvertFromStringNotSupportedFormat", converterType);
+        /// <summary>Resource "{0}" requires a type converter to convert from string, which is not supported by {1}.</summary>
+        internal static string ResourcesConvertFromStringNotSupported(string name, Type converterType) => Get("Resources_ConvertFromStringNotSupportedFormat", name, converterType);
 
         /// <summary>Attempting to convert type "{0}" from byte array on line {1}, position {2} has failed: {3}</summary>
         internal static string ResourcesConvertFromByteArrayNotSupportedAt(string typeName, int line, int pos, string message) => Get("Resources_ConvertFromByteArrayNotSupportedAtFormat", typeName, line, pos, message);
 
-        /// <summary>Converting from byte array is not supported by {0}.</summary>
-        internal static string ResourcesConvertFromByteArrayNotSupported(Type converterType) => Get("Resources_ConvertFromByteArrayNotSupportedFormat", converterType);
+        /// <summary>Resource "{0}" requires a type converter to convert from byte array, which is not supported by {1}.</summary>
+        internal static string ResourcesConvertFromByteArrayNotSupported(string name, Type converterType) => Get("Resources_ConvertFromByteArrayNotSupportedFormat", name, converterType);
 
         /// <summary>File in ResX file reference cannot be found: {0}. Is base path set correctly?</summary>
         internal static string ResourcesFileRefFileNotFound(string path) => Get("Resources_FileRefFileNotFoundFormat", path);

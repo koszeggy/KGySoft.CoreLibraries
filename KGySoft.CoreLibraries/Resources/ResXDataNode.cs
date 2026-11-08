@@ -36,6 +36,7 @@ using System.Text;
 using System.Xml;
 
 using KGySoft.CoreLibraries;
+using KGySoft.IO;
 using KGySoft.Reflection;
 using KGySoft.Serialization;
 using KGySoft.Serialization.Binary;
@@ -653,7 +654,7 @@ namespace KGySoft.Resources
         /// <para>Unlike <a href="https://learn.microsoft.com/en-us/dotnet/api/system.resources.resxdatanode" target="_blank">System.Resources.ResXDataNode</a>,
         /// <see cref="ResXDataNode">KGySoft.Resources.ResXDataNode</see> supports non-serializable types, too. See the details in the <strong>Remarks</strong>
         /// section of the <see cref="ResXDataNode"/>.</para>
-        /// <para>If <paramref name="value"/> is another <see cref="ResXDataNode"/> instance the new <see cref="ResXDataNode"/> instance will be a copy of it with a possibly new name specified in the <paramref name="name"/> parameter.
+        /// <para>If <paramref name="value"/> is another <see cref="ResXDataNode"/> instance, the new <see cref="ResXDataNode"/> instance will be a copy of it with a possibly new name specified in the <paramref name="name"/> parameter.
         /// A <a href="https://learn.microsoft.com/en-us/dotnet/api/system.resources.resxdatanode" target="_blank">System.Resources.ResXDataNode</a> instance is also recognized.
         /// <note>The compatibility with <a href="https://learn.microsoft.com/en-us/dotnet/api/system.resources.resxdatanode" target="_blank">System.Resources.ResXDataNode</a> is provided without any reference to <c>System.Windows.Forms.dll</c>, where that type is located.</note>
         /// </para>
@@ -661,6 +662,8 @@ namespace KGySoft.Resources
         /// A <a href="https://learn.microsoft.com/en-us/dotnet/api/system.resources.resxfileref" target="_blank">System.Resources.ResXFileRef</a> instance is also recognized.
         /// For <see cref="ResXFileRef"/> a <paramref name="value"/> with relative path you might want to use the <see cref="ResXDataNode(string,ResXFileRef,string)">ResXDataNode(string, ResXFileRef, string)</see> constructor where you can specify a base path.
         /// <note>The compatibility with <a href="https://learn.microsoft.com/en-us/dotnet/api/system.resources.resxfileref" target="_blank">System.Resources.ResXFileRef</a> is provided without any reference to <c>System.Windows.Forms.dll</c>, where that type is located.</note>
+        /// <para>If value is a <see cref="CompiledResourceItem"/> instance, its content will be converted to a <see cref="ResXDataNode"/> instance with the new
+        /// specified <paramref name="name"/>, without deserializing a possibly custom type.</para>
         /// </para>
         /// </remarks>
         [RequiresUnreferencedCode(ResXCommon.NewNodeFromObjectRequiresUnreferencedCode)]
@@ -673,24 +676,35 @@ namespace KGySoft.Resources
 
             this.name = name;
 
-#warning TODO: hot path for string, special handling for CompiledDataNode
-
-            // 1.) null
-            if (value == null)
+            // string - just an optimized hot path for it
+            if (value is string str)
             {
-                // unlike the WinForms version, we use ResXNullRef to indicate a null value; otherwise, in GetValue we would always try to deserialize the null value
+                cachedValue = str;
+                return;
+            }
+
+            // CompiledResourceItem - converting it to a .resx resource
+            if (value is CompiledResourceItem compiled)
+            {
+                InitFrom(compiled);
+                return;
+            }
+
+            // null - unlike the WinForms version, we use ResXNullRef to indicate a null value; otherwise, in GetValue we would always try to deserialize the null value
+            if (value is null)
+            {
                 cachedValue = ResXNullRef.Value;
                 return;
             }
 
-            // 2.) ResXDataNode
+            // another ResXDataNode - extracting its content
             if (value is ResXDataNode other)
             {
                 InitFrom(other);
                 return;
             }
 
-            // 3.) FileRef
+            // ResXFileRef - simply taking it as it is
             if (value is ResXFileRef fr)
             {
                 fileRef = fr;
@@ -701,14 +715,14 @@ namespace KGySoft.Resources
             string? typeName = value.GetType().AssemblyQualifiedName;
             if (typeName != null)
             {
-                // 4.) System ResXDataNode
+                // System ResXDataNode
                 if (typeName.StartsWith(ResXCommon.ResXDataNodeNameWinForms, StringComparison.Ordinal))
                 {
                     InitFromWinForms(value);
                     return;
                 }
 
-                // 5.) System ResXFileRef
+                // System ResXFileRef
                 if (typeName.StartsWith(ResXCommon.ResXFileRefNameWinForms, StringComparison.Ordinal))
                 {
                     fileRef = ResXFileRef.InitFromWinForms(value);
@@ -716,8 +730,7 @@ namespace KGySoft.Resources
                 }
             }
 #endif
-
-            // 6.) other value
+            // other value
             cachedValue = value;
         }
 
@@ -1342,6 +1355,64 @@ namespace KGySoft.Resources
                 fileRefBasePath = basePath;
         }
 
+        private void InitFrom(CompiledResourceItem compiledRes)
+        {
+            #region Local Methods
+
+            static MemoryStream AsMemoryStream(Stream s) => s switch
+            {
+                MemoryStream ms => ms, // no derived type other than UnmanagedMemoryStreamWrapper is expected
+                UnmanagedMemoryStream ums => new UnmanagedMemoryStreamWrapper(ums), // the wrapped ums is not expected to be disposed
+                _ when s.Length == 0 => new MemoryStream(Reflector.EmptyArray<byte>()),
+                _ => Throw.InvalidOperationException<MemoryStream>(Res.InternalError("Unexpected stream type from CompiledResourceSet.GetRawData"))
+            };
+
+            #endregion
+
+            switch (compiledRes.TypeCode)
+            {
+                case ResourceTypeCode.Null:
+                    cachedValue = ResXNullRef.Value;
+                    return;
+
+                // it is safe to deserialize the value
+                case >= ResourceTypeCode.String and <= ResourceTypeCode.TimeSpan or ResourceTypeCode.ByteArray:
+                    cachedValue = compiledRes.GetValue();
+                    return;
+
+                case ResourceTypeCode.Stream:
+                    cachedValue = AsMemoryStream(compiledRes.GetRawData());
+                    return;
+
+                case ResourceTypeCode.UserType:
+                    break;
+
+                // The type code should have been validated in CompiledResourceItem ctor
+                default:
+                    Throw.InvalidOperationException(Res.InternalError($"Unexpected TypeCode: {compiledRes.TypeCode}"));
+                    return;
+            }
+
+            // If we are here, the resource type is potentially malicious. We must do the conversion without deserializing the resource.
+            Stream rawData = compiledRes.GetRawData();
+            nodeInfo = new DataNodeInfo
+            {
+                Name = Name,
+                ValueData = compiledRes.Format == CompiledResourceFormat.TypeConverterString
+                    ? Encoding.UTF8.GetString(rawData.ToArray())
+                    : ResXCommon.ToBase64(rawData.ToArray()),
+                TypeName = compiledRes.Format == CompiledResourceFormat.BinaryFormatter ? null : compiledRes.TypeName,
+                MimeType = compiledRes.Format switch
+                {
+                    CompiledResourceFormat.BinaryFormatter => ResXCommon.BinSerializedObjectMimeType,
+                    CompiledResourceFormat.TypeConverterByteArray or CompiledResourceFormat.StreamConstructor => ResXCommon.ByteArraySerializedObjectMimeType,
+                    _ => null
+
+                },
+                CompatibleFormat = true
+            };
+        }
+
         /// <summary>
         /// (Re)generates the nodeInfo from a value.
         /// </summary>
@@ -1436,7 +1507,7 @@ namespace KGySoft.Resources
                 nodeInfo!.ValueData = ResXCommon.ToBase64(bytes);
                 nodeInfo.TypeName = ResXCommon.GetAssemblyQualifiedName(Reflector.ByteArrayType, typeNameConverter, compatibleFormat);
                 nodeInfo.AssemblyAliasValue = null;
-                nodeInfo.CompatibleFormat = true;
+                nodeInfo.CompatibleFormat = compatibleFormat;
                 return;
             }
 
@@ -1658,7 +1729,7 @@ namespace KGySoft.Resources
             TypeConverter tc = TypeDescriptor.GetConverter(type);
             if (!tc.CanConvertFrom(Reflector.StringType))
             {
-                string message = Res.ResourcesConvertFromStringNotSupportedAt(typeName, dataNodeInfo.Line, dataNodeInfo.Column, Res.ResourcesConvertFromStringNotSupported(tc.GetType()));
+                string message = Res.ResourcesConvertFromStringNotSupportedAt(typeName, dataNodeInfo.Line, dataNodeInfo.Column, Res.ResourcesConvertFromStringNotSupported(Name, tc.GetType()));
                 XmlException xml = ResXCommon.CreateXmlException(message, dataNodeInfo.Line, dataNodeInfo.Column);
                 Throw.NotSupportedException(message, xml);
             }
@@ -1750,7 +1821,7 @@ namespace KGySoft.Resources
                 TypeConverter byteArrayConverter = type == typeof(MemoryStream) ? MemoryStreamConverter.Instance : TypeDescriptor.GetConverter(type);
                 if (!byteArrayConverter.CanConvertFrom(Reflector.ByteArrayType))
                 {
-                    string message = Res.ResourcesConvertFromByteArrayNotSupportedAt(typeName, dataNodeInfo.Line, dataNodeInfo.Column, Res.ResourcesConvertFromByteArrayNotSupported(byteArrayConverter.GetType()));
+                    string message = Res.ResourcesConvertFromByteArrayNotSupportedAt(typeName, dataNodeInfo.Line, dataNodeInfo.Column, Res.ResourcesConvertFromByteArrayNotSupported(dataNodeInfo.Name, byteArrayConverter.GetType()));
                     XmlException xml = ResXCommon.CreateXmlException(message, dataNodeInfo.Line, dataNodeInfo.Column);
                     Throw.NotSupportedException(message, xml);
                 }

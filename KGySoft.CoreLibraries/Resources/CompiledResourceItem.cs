@@ -44,15 +44,18 @@ namespace KGySoft.Resources
     {
         #region Fields
 
-        private readonly CompiledResourceReader? reader;
-        private readonly ResourceTypeCode typeCode;
         private readonly long dataPosition;
+        private readonly ResourceTypeCode typeCode;
+        private readonly CompiledResourceFormat format;
+        private readonly CompiledResourceReader? reader;
 
         private object? cachedValue;
 
         #endregion
 
         #region Properties
+
+        #region Public Properties
 
         /// <summary>
         /// Gets the name of this resource.
@@ -66,6 +69,20 @@ namespace KGySoft.Resources
         /// </summary>
         public string? TypeName { get; }
 
+        /// <summary>
+        /// Gets the type code of the resource. When it returns <see cref="ResourceTypeCode.UserType"/>,
+        /// the <see cref="TypeName"/> and <see cref="Format"/> properties provide more details.
+        /// </summary>
+        public ResourceTypeCode TypeCode => typeCode >= ResourceTypeCode.UserType ? ResourceTypeCode.UserType : typeCode;
+
+        /// <summary>
+        /// Gets the format of the raw data that can be obtained by the <see cref="GetRawData">GetRawData</see> method.
+        /// When it returns <see cref="CompiledResourceFormat.KnownType"/>, it is always safe to call the <see cref="GetValue">GetValue</see> method.
+        /// </summary>
+        public CompiledResourceFormat Format => format;
+
+        #endregion
+
         #endregion
 
         #region Constructors
@@ -76,7 +93,7 @@ namespace KGySoft.Resources
             TypeName = typeName;
         }
 
-        internal CompiledResourceItem(CompiledResourceReader reader, string name, string typeName, ResourceTypeCode typeCode)
+        internal CompiledResourceItem(CompiledResourceReader reader, string name, string typeName, ResourceTypeCode typeCode, bool isExtendedFormat)
             : this(name, typeName)
         {
 #if NET45_OR_GREATER || !NETFRAMEWORK
@@ -84,6 +101,13 @@ namespace KGySoft.Resources
 #endif
             this.reader = reader;
             this.typeCode = typeCode;
+            if (typeCode >= ResourceTypeCode.UserType)
+            {
+                format = isExtendedFormat ? (CompiledResourceFormat)reader.Reader.Read7BitInt() : CompiledResourceFormat.BinaryFormatter;
+                if (format is < CompiledResourceFormat.BinaryFormatter or > CompiledResourceFormat.StreamConstructor)
+                    Throw.BadImageFormatException(Res.ResourcesCompiledStreamInvalid);
+            }
+
             dataPosition = reader.Reader.BaseStream.Position;
         }
 
@@ -213,7 +237,7 @@ namespace KGySoft.Resources
 
             // actual non-loaded string: loading and always caching the string value
             if (typeCode == ResourceTypeCode.String)
-                return cachedValue ??= (string)reader!.LoadObject(Name, dataPosition, typeCode, false);
+                return cachedValue ??= (string)reader!.LoadObject(Name, dataPosition, typeCode, format, false);
 
             // non-loaded non-string resource in safe mode: returning the type name as string
             return GetAvailableTypeName();
@@ -229,7 +253,7 @@ namespace KGySoft.Resources
                 Debug.Assert(expectedType is null);
                 if (typeCode is not ResourceTypeCode.String)
                     Throw.InvalidOperationException(Res.ResourcesNonStringResourceWithType(Name, cachedValue?.GetType().GetName(TypeNameKind.LongName) ?? GetAvailableTypeName()));
-                cachedValue ??= reader!.LoadObject(Name, dataPosition, typeCode, safeMode);
+                cachedValue ??= reader!.LoadObject(Name, dataPosition, typeCode, format, safeMode);
                 Debug.Assert(cachedValue is string);
                 return cachedValue;
             }
@@ -239,7 +263,7 @@ namespace KGySoft.Resources
             if (!toLoad)
                 return cachedValue;
 
-            object result = reader!.LoadObject(Name, dataPosition, typeCode, safeMode, expectedType);
+            object result = reader!.LoadObject(Name, dataPosition, typeCode, format, safeMode, expectedType);
             if (cachedValue == null && (!cloneValue || !needsCloning.GetValueOrDefault(NeedsCloning())))
                 cachedValue ??= result;
             return result;
@@ -249,7 +273,7 @@ namespace KGySoft.Resources
         {
             if (TypeName != null)
                 return TypeName;
-            ResourceTypeCode code = (ResourceTypeCode)Math.Min((int)typeCode, (int)ResourceTypeCode.CustomType);
+            ResourceTypeCode code = (ResourceTypeCode)Math.Min((int)typeCode, (int)ResourceTypeCode.UserType);
             return code.ToString(EnumFormattingOptions.Auto);
         }
 

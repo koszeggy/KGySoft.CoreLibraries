@@ -161,6 +161,8 @@ namespace KGySoft.Resources
 
         #region Properties
 
+        #region Public Properties
+
         public bool CloneValues
         {
             get => cloneValues;
@@ -182,6 +184,14 @@ namespace KGySoft.Resources
                 safeMode = value;
             }
         }
+
+        #endregion
+
+        #region Internal Properties
+
+        internal StringKeyedDictionary<ResourceLocator>? ResourcesInternal => resources;
+
+        #endregion
 
         #endregion
 

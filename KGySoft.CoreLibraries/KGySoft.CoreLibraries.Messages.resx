@@ -1154,13 +1154,13 @@ You may try to specify the expected type or use the unsafe GetValue if the resou
     <value>Attempting to convert type "{0}" from string on line {1}, position {2} has failed: {3}</value>
   </data>
   <data name="Resources_ConvertFromStringNotSupportedFormat" xml:space="preserve">
-    <value>Converting from string is not supported by {0}.</value>
+    <value>Resource "{0}" requires a type converter to convert from string, which is not supported by {1}.</value>
   </data>
   <data name="Resources_ConvertFromByteArrayNotSupportedAtFormat" xml:space="preserve">
     <value>Attempting to convert type "{0}" from byte array on line {1}, position {2} has failed: {3}</value>
   </data>
   <data name="Resources_ConvertFromByteArrayNotSupportedFormat" xml:space="preserve">
-    <value>Converting from byte array is not supported by {0}.</value>
+    <value>Resource "{0}" requires a type converter to convert from byte array, which is not supported by {1}.</value>
   </data>
   <data name="Resources_WriterSaved" xml:space="preserve">
     <value>Resource writer has already been saved. You may not edit it.</value>

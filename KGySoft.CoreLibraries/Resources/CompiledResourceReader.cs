@@ -16,6 +16,7 @@
 #region Usings
 
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
@@ -49,14 +50,6 @@ namespace KGySoft.Resources
 
         private enum ResourceSetVersion { V1 = 1, V2 = 2 }
 
-        private enum SerializationFormat
-        {
-            BinaryFormatter = 1,
-            TypeConverterByteArray = 2,
-            TypeConverterString = 3,
-            StreamConstructor = 4
-        }
-
         #endregion
 
         #region Nested classes
@@ -69,7 +62,7 @@ namespace KGySoft.Resources
 
         #region Constants
 
-        private const ResourceTypeCode startOfUserTypes = ResourceTypeCode.CustomType;
+        private const ResourceTypeCode startOfUserTypes = ResourceTypeCode.UserType;
         private const string unknownTypeName = "System.Resources.Extensions.UnknownType";
 
         #endregion
@@ -196,7 +189,6 @@ namespace KGySoft.Resources
         {
             if (owner is null)
                 return;
-
             owner = null;
             reader.Close();
         }
@@ -230,7 +222,7 @@ namespace KGySoft.Resources
                     ResourceTypeCode.DateTime => typeof(DateTime),
                     ResourceTypeCode.TimeSpan => typeof(TimeSpan),
                     ResourceTypeCode.ByteArray => typeof(byte[]),
-                    ResourceTypeCode.Stream => typeof(Stream), // actually either UnmanagedMemoryStream or MemoryStream
+                    ResourceTypeCode.Stream => typeof(MemoryStream), // actually either UnmanagedMemoryStream or MemoryStream
                     _ => Throw.BadImageFormatException<Type>(Res.ResourcesCompiledStreamInvalid)
                 };
                 return type.FullName!; // none of them are generic types, so this is alright
@@ -285,11 +277,11 @@ namespace KGySoft.Resources
                         : types[typeCode - startOfUserTypes].Name;
                 }
 
-                return new CompiledResourceItem(this, name, typeName, typeCode);
+                return new CompiledResourceItem(this, name, typeName, typeCode, extensionsEnabled);
             }
         }
 
-        internal object LoadObject(string name, long pos, ResourceTypeCode typeCode, bool safeMode, Type? expectedType = null)
+        internal object LoadObject(string name, long pos, ResourceTypeCode typeCode, CompiledResourceFormat format, bool safeMode, Type? expectedType = null)
         {
             Debug.Assert(typeCode > ResourceTypeCode.Null);
             lock (syncRoot)
@@ -358,7 +350,7 @@ namespace KGySoft.Resources
 
                     // serialized objects
                     int typeIndex = typeCode - startOfUserTypes;
-                    return DeserializeObject(name, typeIndex, safeMode, expectedType);
+                    return DeserializeObject(name, typeIndex, safeMode, format, expectedType);
                 }
                 catch (EndOfStreamException e)
                 {
@@ -386,7 +378,7 @@ namespace KGySoft.Resources
                     ResourceTypeCode.DateTime => 8,
                     ResourceTypeCode.TimeSpan => 8,
                     ResourceTypeCode.ByteArray or ResourceTypeCode.Stream => reader.ReadInt32(),
-                    _ => reader.Read7BitInt()
+                    _ => extensionsEnabled ? reader.Read7BitInt() : GetBinaryFormattedLength()
                 };
 
                 if (len < 0)
@@ -410,22 +402,21 @@ namespace KGySoft.Resources
 
         #region Private Methods
 
-        private object DeserializeObject(string name, int typeIndex, bool safeMode, Type? expectedType = null)
+        private object DeserializeObject(string name, int typeIndex, bool safeMode, CompiledResourceFormat format, Type? expectedType = null)
         {
 #if NET45_OR_GREATER || !NETFRAMEWORK
             Debug.Assert(syncRoot.IsHeldByCurrentThread);
 #endif
 
-            SerializationFormat format = extensionsEnabled ? (SerializationFormat)reader.Read7BitInt() : SerializationFormat.BinaryFormatter;
-            if (safeMode && format == SerializationFormat.BinaryFormatter)
+            if (safeMode && format == CompiledResourceFormat.BinaryFormatter)
                 Throw.SerializationException(Res.ResourcesBinaryFormatterSafeModeNotSupported(name));
 
             object value;
             Type type = ResolveType(typeIndex, safeMode, expectedType);
             switch (format)
             {
-                case SerializationFormat.BinaryFormatter:
-                    int length = reader.Read7BitInt();
+                case CompiledResourceFormat.BinaryFormatter:
+                    int length = extensionsEnabled ? reader.Read7BitInt() : GetBinaryFormattedLength();
                     if (length < 0)
                         Throw.BadImageFormatException(Res.ResourcesCompiledStreamInvalid);
 
@@ -442,29 +433,29 @@ namespace KGySoft.Resources
                         Throw.BadImageFormatException(Res.ResourcesCompiledStreamInvalid);
                     break;
 
-                case SerializationFormat.TypeConverterByteArray:
+                case CompiledResourceFormat.TypeConverterByteArray:
                     length = reader.Read7BitInt();
                     if (length < 0)
                         Throw.BadImageFormatException(Res.ResourcesCompiledStreamInvalid);
 
                     TypeConverter converter = TypeDescriptor.GetConverter(type);
                     if (!converter.CanConvertFrom(typeof(byte[])))
-                        Throw.InvalidOperationException(Res.ResourcesConvertFromByteArrayNotSupported(converter.GetType()));
+                        Throw.InvalidOperationException(Res.ResourcesConvertFromByteArrayNotSupported(name, converter.GetType()));
 
                     byte[] data = reader.ReadBytes(length);
                     value = converter.ConvertFrom(data)!;
                     break;
 
-                case SerializationFormat.TypeConverterString:
+                case CompiledResourceFormat.TypeConverterString:
                     string stringData = reader.ReadString();
                     converter = TypeDescriptor.GetConverter(type);
                     if (!converter.CanConvertFrom(typeof(string)))
-                        Throw.InvalidOperationException(Res.ResourcesConvertFromStringNotSupported(converter.GetType()));
+                        Throw.InvalidOperationException(Res.ResourcesConvertFromStringNotSupported(name, converter.GetType()));
 
                     value = converter.ConvertFromInvariantString(stringData)!;
                     break;
 
-                case SerializationFormat.StreamConstructor:
+                case CompiledResourceFormat.StreamConstructor:
                     length = reader.Read7BitInt();
                     if (length < 0)
                         Throw.BadImageFormatException(Res.ResourcesCompiledStreamInvalid);
@@ -562,6 +553,28 @@ namespace KGySoft.Resources
                 return Throw.NotSupportedException<object>(Res.ResourcesBinaryFormatterDisabled(name), e);
             }
 #endif
+        }
+
+        /// <summary>
+        /// Gets the length of the BinaryFormatter object graph at the current position without performing a deserialization,
+        /// by looking for the beginning of the next resource, or the end of the stream.
+        /// </summary>
+        private int GetBinaryFormattedLength()
+        {
+#if NET45_OR_GREATER || !NETFRAMEWORK
+            Debug.Assert(syncRoot.IsHeldByCurrentThread);
+#endif
+            Stream stream = reader.BaseStream;
+            long pos = stream.Position;
+            long end = stream.Length;
+            foreach (ResourceLocator locator in owner?.ResourcesInternal?.Values ?? Throw.ObjectDisposedException<ICollection<ResourceLocator>>())
+            {
+                long dataPos = dataSectionOffset + locator.DataPosition;
+                if (dataPos > pos && dataPos < end)
+                    end = dataPos;
+            }
+
+            return (int)(end - pos);
         }
 
         #endregion

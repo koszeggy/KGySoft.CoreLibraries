@@ -23,7 +23,6 @@ using System.Globalization;
 using System.IO;
 using System.Reflection;
 using System.Resources;
-using System.Runtime.Serialization;
 using System.Security;
 
 using KGySoft.Collections;
@@ -815,6 +814,9 @@ namespace KGySoft.Resources
             if (result != null)
                 return result;
 
+            if (value is CompiledResourceItem compiledRes)
+                return compiledRes.TypeCode == ResourceTypeCode.String ? (string)compiledRes.GetValue()! : null;
+
             // even if a FileRef contains a string, we cannot add prefix to the referenced file so returning null here
             if (value is not ResXDataNode node || node.FileRef != null)
                 return null;
@@ -1109,7 +1111,7 @@ namespace KGySoft.Resources
         /// </summary>
         /// <param name="culture">The culture to generate the resource sets for.</param>
         /// <remarks>
-        /// <note>This method is similar to <see cref="EnsureInvariantResourcesMerged">EnsureInvariantResourcesMerged</see> but it skips
+        /// <note>This method is similar to <see cref="EnsureInvariantResourcesMerged">EnsureInvariantResourcesMerged</see>, but it skips
         /// merging of resources for already existing resource sets (either in memory or in a loadable file).
         /// Use the <see cref="EnsureInvariantResourcesMerged">EnsureInvariantResourcesMerged</see> method to force a new merge even for possibly existing resource sets.</note>
         /// <para>This method generates the possibly missing resource sets in memory.
@@ -1132,7 +1134,7 @@ namespace KGySoft.Resources
         /// </summary>
         /// <param name="culture">The culture to merge the resource sets for.</param>
         /// <remarks>
-        /// <note>This method is similar to <see cref="EnsureResourcesGenerated">EnsureResourcesGenerated</see> but it forces a new merge even
+        /// <note>This method is similar to <see cref="EnsureResourcesGenerated">EnsureResourcesGenerated</see>, but it forces a new merge even
         /// for existing resource sets. It can be useful if we want to ensure that possibly newly introduced resources (due to a new version release, for example)
         /// are also merged into the optionally already existing resource set files.</note>
         /// <para>If there are no existing resources for the specified <paramref name="culture"/> yet, then this method is functionally equivalent with
