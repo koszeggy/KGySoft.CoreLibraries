@@ -321,6 +321,7 @@ namespace KGySoft.Resources
             public override string GetString(string name, bool ignoreCase) => Throw.InternalError<string>(errorMessage);
             public override IDictionaryEnumerator GetEnumerator() => Throw.InternalError<IDictionaryEnumerator>(errorMessage);
             public object GetResource(string name, bool ignoreCase, bool isString, bool asSafe, bool cloneValue) => Throw.InternalError<object>(errorMessage);
+            public bool ContainsResource(string name, bool ignoreCase) => Throw.InternalError<bool>(errorMessage);
 
             #endregion
         }
@@ -1545,7 +1546,7 @@ namespace KGySoft.Resources
             if (value != null
                 || (seen != null
                     && (Equals(culture, CultureInfo.InvariantCulture) || seen is ProxyResourceSet && GetWrappedCulture(seen).Equals(CultureInfo.InvariantCulture))
-                    && (Unwrap(seen) as IExpandoResourceSet)?.ContainsResource(name, IgnoreCase) == true))
+                    && Unwrap(seen).ContainsResource(name, IgnoreCase)))
             {
                 return value;
             }

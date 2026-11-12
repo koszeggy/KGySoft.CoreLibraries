@@ -19,6 +19,7 @@ using System;
 using System.Collections;
 using System.ComponentModel;
 using System.ComponentModel.Design;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.IO;
@@ -35,6 +36,7 @@ using System.Runtime.Serialization.Formatters.Binary;
 using System.Text;
 using System.Xml;
 
+using KGySoft.ComponentModel;
 using KGySoft.CoreLibraries;
 using KGySoft.IO;
 using KGySoft.Reflection;
@@ -313,11 +315,10 @@ namespace KGySoft.Resources
     /// <seealso cref="ResXResourceManager"/>
     /// <seealso cref="HybridResourceManager"/>
     /// <seealso cref="DynamicResourceManager"/>
+    [DebuggerDisplay("{Name,nq} ({TypeName,nq})")]
     public sealed class ResXDataNode : ICloneable
     {
         #region Nested Types
-        
-        #region ResXSerializationBinder class
 
         /// <summary>
         /// A partial type resolver for the formatters for a custom <see cref="ITypeResolutionService"/> type resolver (deserialization) or
@@ -416,41 +417,6 @@ namespace KGySoft.Resources
 
             #endregion
         }
-
-        #endregion
-
-        #region MemoryStreamConverter class
-
-        private sealed class MemoryStreamConverter : TypeConverter
-        {
-            #region Fields
-
-            private static MemoryStreamConverter? singletonInstance;
-
-            #endregion
-
-            #region Properties
-
-            internal static MemoryStreamConverter Instance => singletonInstance ??= new MemoryStreamConverter();
-
-            #endregion
-
-            #region Methods
-
-            public override bool CanConvertTo(ITypeDescriptorContext? context, Type? destinationType) => destinationType == Reflector.ByteArrayType;
-            public override bool CanConvertFrom(ITypeDescriptorContext? context, Type sourceType) => sourceType == Reflector.ByteArrayType;
-
-            public override object ConvertTo(ITypeDescriptorContext? context, CultureInfo? culture, object? value, Type destinationType)
-                => destinationType == Reflector.ByteArrayType && value is MemoryStream ms ? ms.ToArray() : base.ConvertTo(context, culture, value, destinationType)!;
-
-            public override object? ConvertFrom(ITypeDescriptorContext? context, CultureInfo? culture, object? value)
-                // should not be checked by as cast because due to the CLR behavior that would allow sbyte[] as well
-                => value?.GetType() == Reflector.ByteArrayType ? new MemoryStream((byte[])value) : base.ConvertFrom(context!, culture!, value!);
-
-            #endregion
-        }
-
-        #endregion
 
         #endregion
 
@@ -711,6 +677,13 @@ namespace KGySoft.Resources
                 return;
             }
 
+            // stream - trying to get it as memory stream, which has a special handling
+            if (value is Stream stream)
+            {
+                cachedValue = AsMemoryStream(stream) ?? stream;
+                return;
+            }
+
 #if !NETCOREAPP || NETCOREAPP3_0_OR_GREATER
             string? typeName = value.GetType().AssemblyQualifiedName;
             if (typeName != null)
@@ -946,6 +919,14 @@ namespace KGySoft.Resources
             return false;
         }
 #endif
+
+        private static MemoryStream? AsMemoryStream(Stream s) => s switch
+        {
+            MemoryStream ms => ms, // derived types are accepted
+            UnmanagedMemoryStream ums => new UnmanagedMemoryStreamWrapper(ums),
+            _ when s.Length == 0 => new MemoryStream(Reflector.EmptyArray<byte>()),
+            _ => null
+        };
 
         #endregion
 
@@ -1357,18 +1338,6 @@ namespace KGySoft.Resources
 
         private void InitFrom(CompiledResourceItem compiledRes)
         {
-            #region Local Methods
-
-            static MemoryStream AsMemoryStream(Stream s) => s switch
-            {
-                MemoryStream ms => ms, // no derived type other than UnmanagedMemoryStreamWrapper is expected
-                UnmanagedMemoryStream ums => new UnmanagedMemoryStreamWrapper(ums), // the wrapped ums is not expected to be disposed
-                _ when s.Length == 0 => new MemoryStream(Reflector.EmptyArray<byte>()),
-                _ => Throw.InvalidOperationException<MemoryStream>(Res.InternalError("Unexpected stream type from CompiledResourceSet.GetRawData"))
-            };
-
-            #endregion
-
             switch (compiledRes.TypeCode)
             {
                 case ResourceTypeCode.Null:
@@ -1381,7 +1350,7 @@ namespace KGySoft.Resources
                     return;
 
                 case ResourceTypeCode.Stream:
-                    cachedValue = AsMemoryStream(compiledRes.GetRawData());
+                    cachedValue = AsMemoryStream(compiledRes.GetRawData()) ?? Throw.InvalidOperationException<MemoryStream>(Res.InternalError("Unexpected stream type from CompiledResourceSet.GetRawData"));
                     return;
 
                 case ResourceTypeCode.UserType:
@@ -1407,10 +1376,9 @@ namespace KGySoft.Resources
                     CompiledResourceFormat.BinaryFormatter => ResXCommon.BinSerializedObjectMimeType,
                     CompiledResourceFormat.TypeConverterByteArray or CompiledResourceFormat.StreamConstructor => ResXCommon.ByteArraySerializedObjectMimeType,
                     _ => null
-
-                },
-                CompatibleFormat = true
+                }
             };
+            nodeInfo.DetectCompatibleFormat(); // normally should be true for compiled resources, but we handle embedded MemoryStream in CompiledResourceItem
         }
 
         /// <summary>
@@ -1427,6 +1395,15 @@ namespace KGySoft.Resources
 #endif
             void SerializeByBinaryFormatter(Type type)
             {
+                object value = cachedValue;
+
+                // in compatible mode converting any non-serializable derived MemoryStream type to an actual MemoryStream
+                if (value is MemoryStream stream && type != typeof(MemoryStream) && !type.IsSerializable)
+                {
+                    type = typeof(MemoryStream);
+                    value = new MemoryStream(stream.ToArray());
+                }
+
                 var binaryFormatter = new BinaryFormatter();
                 if (typeNameConverter != null)
                     binaryFormatter.Binder = new ResXSerializationBinder(typeNameConverter, true);
@@ -1448,7 +1425,7 @@ namespace KGySoft.Resources
 
                     try
                     {
-                        binaryFormatter.Serialize(ms, cachedValue);
+                        binaryFormatter.Serialize(ms, value);
                     }
 #if NET9_0_OR_GREATER
                     catch (PlatformNotSupportedException e)
@@ -1477,7 +1454,7 @@ namespace KGySoft.Resources
 #if NETSTANDARD || NETCOREAPP3_0_OR_GREATER
             static void SurrogateSelectorGettingFieldMemoryStream(object? sender, GettingFieldEventArgs e)
             {
-                // Special handling for non-derived MemoryStream in compatible format by BinaryFormatter, which used to be serializable so we must provide compatibility for it,
+                // Special handling for non-derived MemoryStream in compatible format by BinaryFormatter, which used to be serializable, so we must provide compatibility for it,
                 // because the designer may produce embedded MemoryStreams in .resx files: https://github.com/dotnet/runtime/issues/13349#issuecomment-528112760
                 // So we just skip non-primitive or non-array fields (as of now there is only a Task<int>/CachedCompletedInt32Task field to skip).
                 // Note: In .NET Core 2.x MemoryStream was already non-serializable but the Task field still had the [NonSerialized] property
@@ -1532,7 +1509,9 @@ namespace KGySoft.Resources
             }
 
             // 5.) to string by TypeConverter
-            TypeConverter tc = !compatibleFormat && type == typeof(MemoryStream) ? MemoryStreamConverter.Instance : TypeDescriptor.GetConverter(type);
+            TypeConverter tc = !compatibleFormat && (type == typeof(MemoryStream) || cachedValue is MemoryStream && !type.IsSerializable)
+                ? MemoryStreamConverter.Instance
+                : TypeDescriptor.GetConverter(type);
             bool toString = tc.CanConvertTo(Reflector.StringType);
             bool fromString = tc.CanConvertFrom(Reflector.StringType);
             try
@@ -1562,9 +1541,9 @@ namespace KGySoft.Resources
                 byte[] data = (byte[])tc.ConvertTo(cachedValue, Reflector.ByteArrayType)!;
                 nodeInfo!.ValueData = ResXCommon.ToBase64(data);
                 nodeInfo.MimeType = ResXCommon.ByteArraySerializedObjectMimeType;
-                nodeInfo.TypeName = ResXCommon.GetAssemblyQualifiedName(type, typeNameConverter, compatibleFormat);
+                nodeInfo.TypeName = ResXCommon.GetAssemblyQualifiedName(cachedValue is MemoryStream ? typeof(MemoryStream) : type, typeNameConverter, compatibleFormat);
                 nodeInfo.AssemblyAliasValue = null;
-                nodeInfo.CompatibleFormat = true;
+                nodeInfo.CompatibleFormat = cachedValue is not MemoryStream;
                 return;
             }
 
@@ -1962,7 +1941,7 @@ namespace KGySoft.Resources
             // Special handling for memory stream: we avoid cloning the underlying array if possible.
             // But even when it's not, ToArray is still faster than deserializing the array again (we can do it because always a non-writable memory stream is returned)
             if (cachedValue is MemoryStream ms)
-                return new MemoryStream(ms.InternalGetBuffer() ?? ms.ToArray(), false);
+                return new MemoryStream(ms.TryGetInternalBuffer() ?? ms.ToArray(), false);
 
             while (true)
             {

@@ -36,6 +36,9 @@ namespace KGySoft.Resources
         [RequiresDynamicCode(ResXCommon.UnsafeReadRequiresDynamicCodeMessage)]
         [RequiresUnreferencedCode(ResXCommon.UnsafeReadRequiresUnreferencedCodeMessage)]
         object? GetResource(string name, bool ignoreCase, bool isString, bool asSafe, bool cloneValue);
+
+        bool ContainsResource(string name, bool ignoreCase);
+
         IDictionaryEnumerator GetEnumerator();
 
         #endregion

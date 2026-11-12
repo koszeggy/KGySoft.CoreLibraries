@@ -25,6 +25,7 @@ using System.Text;
 using System.Threading;
 
 using KGySoft.Collections;
+using KGySoft.ComponentModel;
 using KGySoft.CoreLibraries;
 using KGySoft.Reflection;
 using KGySoft.Serialization;
@@ -318,16 +319,13 @@ namespace KGySoft.Resources
                         // V2+ types
                         case ResourceTypeCode.ByteArray:
                             int len = reader.ReadInt32();
-                            if (len < 0)
-                                Throw.BadImageFormatException(Res.ResourcesCompiledStreamInvalid);
-
-                            if (len > reader.BaseStream.Length)
+                            if (len < 0 || len > reader.BaseStream.Length)
                                 Throw.BadImageFormatException(Res.ResourcesCompiledStreamInvalid);
                             return reader.ReadBytes(len);
 
-                        case ResourceTypeCode.Stream:
+                        case ResourceTypeCode.Stream: // produced by ResXFileRef nodes with MemoryStream type
                             len = reader.ReadInt32();
-                            if (len < 0)
+                            if (len < 0 || len > reader.BaseStream.Length - reader.BaseStream.Position)
                                 Throw.BadImageFormatException(Res.ResourcesCompiledStreamInvalid);
 
 #if NETFRAMEWORK || NETSTANDARD2_0
@@ -335,7 +333,6 @@ namespace KGySoft.Resources
                             if (EnvironmentHelper.IsPartiallyTrustedDomain)
                                 return new MemoryStream(reader.ReadBytes(len));
 #endif
-                            // making sure we don't create an UnmanagedMemoryStream that is longer than the resource stream
                             var ums = (UnmanagedMemoryStream)reader.BaseStream;
                             if (len > ums.Length - ums.Position)
                                 Throw.BadImageFormatException(Res.ResourcesCompiledStreamInvalid);
@@ -381,7 +378,7 @@ namespace KGySoft.Resources
                     _ => extensionsEnabled ? reader.Read7BitInt() : GetBinaryFormattedLength()
                 };
 
-                if (len < 0)
+                if (len < 0 || len > reader.BaseStream.Length - reader.BaseStream.Position)
                     Throw.BadImageFormatException(Res.ResourcesCompiledStreamInvalid);
 
 #if NETFRAMEWORK || NETSTANDARD2_0
@@ -389,11 +386,7 @@ namespace KGySoft.Resources
                 if (EnvironmentHelper.IsPartiallyTrustedDomain)
                     return new MemoryStream(reader.ReadBytes(len));
 #endif
-                // making sure we don't create an UnmanagedMemoryStream that is longer than the resource stream
                 var ums = (UnmanagedMemoryStream)reader.BaseStream;
-                if (len > ums.Length - ums.Position)
-                    Throw.BadImageFormatException(Res.ResourcesCompiledStreamInvalid);
-
                 unsafe { return new UnmanagedMemoryStream(ums.PositionPointer, len, len, FileAccess.Read); }
             }
         }
@@ -435,10 +428,14 @@ namespace KGySoft.Resources
 
                 case CompiledResourceFormat.TypeConverterByteArray:
                     length = reader.Read7BitInt();
-                    if (length < 0)
+
+                    // We could actually use GetBinaryFormattedLength to validate the length, but this is just a quick safeguard against a possible OutOfMemoryException attack
+                    if (length < 0 || length > reader.BaseStream.Length - reader.BaseStream.Position)
                         Throw.BadImageFormatException(Res.ResourcesCompiledStreamInvalid);
 
-                    TypeConverter converter = TypeDescriptor.GetConverter(type);
+                    // Handling MemoryStream like this is not supported by System.ResourceManager.
+                    // This is how we can handle a MemoryStream embedded into a .resx file with byte[] mimetype (not supported by .NET Framework, which produces a null resource in such case).
+                    TypeConverter converter = type == typeof(MemoryStream) ? MemoryStreamConverter.Instance : TypeDescriptor.GetConverter(type);
                     if (!converter.CanConvertFrom(typeof(byte[])))
                         Throw.InvalidOperationException(Res.ResourcesConvertFromByteArrayNotSupported(name, converter.GetType()));
 
@@ -457,7 +454,7 @@ namespace KGySoft.Resources
 
                 case CompiledResourceFormat.StreamConstructor:
                     length = reader.Read7BitInt();
-                    if (length < 0)
+                    if (length < 0 || length > reader.BaseStream.Length - reader.BaseStream.Position)
                         Throw.BadImageFormatException(Res.ResourcesCompiledStreamInvalid);
                     Stream stream;
 

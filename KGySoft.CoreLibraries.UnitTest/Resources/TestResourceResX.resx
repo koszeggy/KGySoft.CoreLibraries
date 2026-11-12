@@ -124,6 +124,9 @@
   <data name="TestString" xml:space="preserve">
     <value>String invariant ResX</value>
   </data>
+  <data name="TestInt" type="System.Int32">
+    <value>42</value>
+  </data>
   <data name="TestStringResX" xml:space="preserve">
     <value>ResX only string invariant</value>
   </data>
@@ -134,11 +137,16 @@ String</value>
   <data name="TestTextFile" type="System.Resources.ResXFileRef, System.Windows.Forms">
     <value>TestTextFile.txt;System.String, mscorlib, Version=2.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089;windows-1250</value>
   </data>
-  <!--without this mscorlib alias the value of the compiled resources would be null-->
+  
+  <!--without the alias the value of the compiled TestBytes resource would be null in .NET Framework, or the format would be TypeConverterString in .NET Core -->
   <assembly alias="mscorlib" name="mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089" />
   <data name="TestBytes" type="System.Byte[], mscorlib">
     <value>VGVzdCBieXRlcw==</value>
   </data>
+  <data name="TestBytesInvalid" type="System.Byte[]">
+    <value>VGVzdCBieXRlcw==</value>
+  </data>
+  
   <data name="TestNull" type="System.Resources.ResXNullRef, System.Windows.Forms">
     <value/>
   </data>
@@ -240,6 +248,8 @@ String</value>
       AT8B8AEPAgAG/wIACw==
     </value>
   </data>
+  
+  <!--This has been created by the legacy designer with embedding the resource. There is no official way to embed a MemoryStream in compatible mode without using BF. To produce a compiled resource with Stream TypeCode, a ResXFileRef must be used. -->
   <data name="TestSoundEmbedded" mimetype="application/x-microsoft.net.object.binary.base64">
     <value>
       AAEAAAD/////AQAAAAAAAAAMAgAAAEttc2NvcmxpYiwgVmVyc2lvbj0yLjAuMC4wLCBDdWx0dXJlPW5l
@@ -1417,6 +1427,12 @@ String</value>
       AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAL
     </value>
   </data>
+
+  <!-- A non-compatible way to embed a MemoryStream. In .NET Framework the compiled resource will be null; in .NET Core getting the resource by RuntimeResourceSet fails due to the lack of an applicable TypeConverter. KGySoft resource sets handle it though. -->
+  <data name="TestEmbeddedMemoryStreamNonCompatible" type="System.IO.MemoryStream" mimetype="application/x-microsoft.net.object.bytearray.base64">
+    <value>VGVzdCBGaWxlIEludmFyaWFudA==</value>
+  </data>
+
   <assembly alias="System.Drawing" name="System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a" />
   <data name="TestColorWithoutValue" type="System.Drawing.Color, System.Drawing">Blue</data>
   <data name="TestColorData" type="System.Drawing.Color, System.Drawing">

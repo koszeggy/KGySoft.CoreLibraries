@@ -680,7 +680,7 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
 
         private ResourceManager CreateResourceManager(string name, [CanBeNull]CultureInfo neutralLang = null)
         {
-            // NOTE: ResourceManager would throw exceptions in AOT mode or BinaryFormatter-serialized MemoryStream, so using our HRM in CompiledOnly mode as a reference instead
+            // NOTE: ResourceManager would throw exceptions in AOT mode for BinaryFormatter-serialized MemoryStream, so using our HRM in CompiledOnly mode as a reference instead
 #if NETCOREAPP
             var result = new HybridResourceManager(name, GetType().Assembly) { Source = ResourceManagerSources.CompiledOnly };
 #else

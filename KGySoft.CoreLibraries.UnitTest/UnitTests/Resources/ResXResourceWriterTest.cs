@@ -22,11 +22,16 @@ using System.Collections;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.ComponentModel.Design;
+#if NET
 using System.Diagnostics.CodeAnalysis;
+#endif
 using System.Drawing;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+#if NET11_0_OR_GREATER
+using System.Numerics;
+#endif
 #if NETCOREAPP
 using System.Reflection;
 #endif

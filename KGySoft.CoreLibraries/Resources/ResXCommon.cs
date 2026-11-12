@@ -269,7 +269,7 @@ namespace KGySoft.Resources
             if (value is MemoryStream ms)
             {
                 result = ms.GetType() == typeof(MemoryStream)
-                    ? new MemoryStream(ms.InternalGetBuffer() ?? ms.ToArray(), false)
+                    ? new MemoryStream(ms.TryGetInternalBuffer() ?? ms.ToArray(), false)
                     : ms;
                 return true;
             }

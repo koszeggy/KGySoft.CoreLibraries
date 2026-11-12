@@ -291,6 +291,22 @@ namespace KGySoft.Resources
 
         public override IDictionaryEnumerator GetEnumerator() => new CompiledResourceEnumerator(this);
 
+        public bool ContainsResource(string name, bool ignoreCase)
+        {
+            if (resources is not StringKeyedDictionary<ResourceLocator> res)
+                return Throw.ObjectDisposedException<bool>();
+            if (res.ContainsKey(name))
+                return true;
+
+            if (!ignoreCase)
+                return false;
+
+            InitResourcesIgnoreCase();
+            if (resourcesIgnoreCase is not StringKeyedDictionary<ResourceLocator> resIgnoreCase)
+                return Throw.ObjectDisposedException<bool>();
+            return resIgnoreCase.ContainsKey(name);
+        }
+
         #endregion
 
         #region Internal Methods
@@ -340,22 +356,6 @@ namespace KGySoft.Resources
 
             Debug.Assert(resEntry.Value != null);
             return resEntry.Value!.GetValueInternal(isString, asSafe, cloneValue);
-        }
-
-        internal bool ContainsResource(string name, bool ignoreCase)
-        {
-            if (resources is not StringKeyedDictionary<ResourceLocator> res)
-                return Throw.ObjectDisposedException<bool>();
-            if (res.ContainsKey(name))
-                return true;
-
-            if (!ignoreCase)
-                return false;
-
-            InitResourcesIgnoreCase();
-            if (resourcesIgnoreCase is not StringKeyedDictionary<ResourceLocator> resIgnoreCase)
-                return Throw.ObjectDisposedException<bool>();
-            return resIgnoreCase.ContainsKey(name);
         }
 
         #endregion

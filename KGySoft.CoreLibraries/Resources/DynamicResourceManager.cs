@@ -1365,7 +1365,7 @@ namespace KGySoft.Resources
                 return ctx.Result != null
                     || (ctx.CheckedResource != null
                         && (Equals(ctx.Culture, CultureInfo.InvariantCulture) || IsProxy(ctx.CheckedResource) && GetWrappedCulture(ctx.CheckedResource).Equals(CultureInfo.InvariantCulture))
-                        && (Unwrap(ctx.CheckedResource) as IExpandoResourceSet)?.ContainsResource(ctx.Name, IgnoreCase) == true);
+                        && Unwrap(ctx.CheckedResource).ContainsResource(ctx.Name, IgnoreCase));
             }
 
             [RequiresDynamicCode("GetResourceFromAny, matters in unsafe mode only")]
@@ -1410,7 +1410,7 @@ namespace KGySoft.Resources
                             }
                         }
                         // null from invariant can be returned. Stored null is never merged (even if requested as string) so ignoring toMerge if any.
-                        else if (ReferenceEquals(currentCulture, CultureInfo.InvariantCulture) && rsExpando?.ContainsResource(ctx.Name, IgnoreCase) == true)
+                        else if (ReferenceEquals(currentCulture, CultureInfo.InvariantCulture) && rs.ContainsResource(ctx.Name, IgnoreCase))
                         {
                             SetCache(ctx.Culture, ctx.ToCache
                                 ?? (Equals(ctx.Culture, CultureInfo.InvariantCulture)
