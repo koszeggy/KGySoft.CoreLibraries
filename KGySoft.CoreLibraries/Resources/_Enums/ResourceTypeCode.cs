@@ -119,7 +119,7 @@ namespace KGySoft.Resources
         ByteArray = 0x20,
 
         /// <summary>
-        /// Represents a resource item of type <see cref="Stream"/>.
+        /// Represents a resource item of type <see cref="System.IO.Stream"/>.
         /// </summary>
         Stream = 0x21,
 

@@ -22,6 +22,8 @@ using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Security.Cryptography;
 
+using KGySoft.IO;
+using KGySoft.Reflection;
 using KGySoft.Security.Cryptography;
 
 #endregion
@@ -34,6 +36,8 @@ namespace KGySoft.CoreLibraries
     public static class StreamExtensions
     {
         #region Methods
+
+        #region Public Methods
 
         /// <summary>
         /// Copies the <paramref name="source"/>&#160;<see cref="Stream"/> into the <paramref name="destination"/> one.
@@ -400,6 +404,20 @@ namespace KGySoft.CoreLibraries
 #endif
             Decrypt(source, destination, alg, password, salt);
         }
+
+        #endregion
+
+        #region Internal Methods
+
+        internal static MemoryStream? AsMemoryStream(this Stream s) => s switch
+        {
+            MemoryStream ms => ms, // derived types are accepted
+            UnmanagedMemoryStream ums => new UnmanagedMemoryStreamWrapper(ums),
+            _ when s.Length == 0 => new MemoryStream(Reflector.EmptyArray<byte>()),
+            _ => null
+        };
+
+        #endregion
 
         #endregion
     }

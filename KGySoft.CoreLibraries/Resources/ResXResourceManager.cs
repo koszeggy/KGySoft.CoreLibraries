@@ -25,7 +25,7 @@ using System.Linq;
 using System.Reflection;
 using System.Resources;
 using System.Runtime.CompilerServices;
-using System.Runtime.Serialization;
+using System.Runtime.Serialization.Formatters.Binary;
 using System.Text;
 using System.Threading;
 
@@ -484,15 +484,20 @@ namespace KGySoft.Resources
         /// <br/>Default value: <see langword="false"/>.
         /// </summary>
         /// <remarks>
-        /// <para>When <see cref="SafeMode"/> is <see langword="true"/>, then <see cref="O:KGySoft.Resources.ResXResourceManager.GetObject">GetObject</see> and <see cref="GetMetaObject">GetMetaObject</see> methods
+        /// <para>When <see cref="SafeMode"/> is <see langword="true"/>, the <see cref="O:KGySoft.Resources.ResXResourceManager.GetObject">GetObject</see> and <see cref="GetMetaObject">GetMetaObject</see> methods
         /// return <see cref="ResXDataNode"/> instances instead of deserialized objects. You can retrieve the deserialized objects by calling
         /// the <see cref="ResXDataNode.GetValue">ResXDataNode.GetValue</see> or <see cref="O:KGySoft.Resources.ResXDataNode.GetValueSafe">ResXDataNode.GetValueSafe</see> methods.</para>
-        /// <para>When <see cref="SafeMode"/> is <see langword="true"/>, then <see cref="O:KGySoft.Resources.ResXResourceManager.GetString">GetString</see> and <see cref="GetMetaString">GetMetaString</see> methods
+        /// <para>When <see cref="SafeMode"/> is <see langword="true"/>, the <see cref="O:KGySoft.Resources.ResXResourceManager.GetString">GetString</see> and <see cref="GetMetaString">GetMetaString</see> methods
         /// will return a <see cref="string">string</see> also for non-string objects. For non-string values the raw XML string value will be returned.</para>
-        /// <para>When <see cref="SafeMode"/> is <see langword="true"/>, then <see cref="O:KGySoft.Resources.ResXResourceManager.GetStream">GetStream</see> and <see cref="GetMetaStream">GetMetaStream</see> methods
-        /// will return a <see cref="MemoryStream"/> for any object.
-        /// For values, which are neither <see cref="MemoryStream"/>, nor <see cref="Array">byte[]</see> instances these methods return a stream wrapper for the same string value
-        /// that is returned by the <see cref="O:KGySoft.Resources.ResXResourceManager.GetString">GetString</see>/<see cref="GetMetaString">GetMetaString</see> methods.</para>
+        /// <para>When <see cref="SafeMode"/> is <see langword="true"/>, the <see cref="O:KGySoft.Resources.ResXResourceManager.GetStream">GetStream</see> and <see cref="GetMetaStream">GetMetaStream</see> methods
+        /// return a <see cref="MemoryStream"/> for any object, without throwing an exception. For resources, which are neither <see cref="MemoryStream"/> nor <see cref="Array">byte[]</see> instances,
+        /// they return a stream wrapper for the same string value that is returned by the <see cref="O:KGySoft.Resources.ResXResourceManager.GetString">GetString</see>/<see cref="GetMetaString">GetMetaString</see> methods.
+        /// <note>Please note though that the returned stream may not always be what you expect:
+        /// <list type="bullet">
+        /// <item>For resources with a file reference, if the resource has not been deserialized yet, in <see cref="SafeMode"/> these methods return the stream representation of the file reference itself rather than the file content.</item>
+        /// <item>If the resource is serialized as a <see cref="BinaryFormatter"/> object graph, in <see cref="SafeMode"/> the <see cref="O:KGySoft.Resources.ResXResourceManager.GetStream">GetStream</see>/<see cref="GetMetaStream">GetMetaStream</see>
+        /// methods may return the raw serialization stream, even if the deserialized instance would be a <see cref="MemoryStream"/>.</item>
+        /// </list></note></para>
         /// </remarks>
         /// <seealso cref="ResXResourceReader.SafeMode"/>
         /// <seealso cref="ResXResourceSet.SafeMode"/>
@@ -790,7 +795,7 @@ namespace KGySoft.Resources
         /// <remarks>For examples, see the description of the <see cref="ResXResourceManager"/> class.</remarks>
         [UnconditionalSuppressMessage("TrimAnalysis", "IL2026:RequiresUnreferencedCode", Justification = "String values never require unreferenced code.")]
         [UnconditionalSuppressMessage("TrimAnalysis", "IL3050:RequiresDynamicCode", Justification = "String values never require dynamic code.")]
-        public override string? GetString(string name) => (string?)GetObjectInternal(name, null, true, false);
+        public override string? GetString(string name) => (string?)GetObjectInternal(name, null, true, false, SafeMode);
 
         /// <summary>
         /// Returns the value of the string resource localized for the specified <paramref name="culture"/>.
@@ -813,7 +818,7 @@ namespace KGySoft.Resources
         /// <remarks>For examples, see the description of the <see cref="ResXResourceManager"/> class.</remarks>
         [UnconditionalSuppressMessage("TrimAnalysis", "IL2026:RequiresUnreferencedCode", Justification = "String values never require unreferenced code.")]
         [UnconditionalSuppressMessage("TrimAnalysis", "IL3050:RequiresDynamicCode", Justification = "String values never require dynamic code.")]
-        public override string? GetString(string name, CultureInfo? culture) => (string?)GetObjectInternal(name, culture, true, false);
+        public override string? GetString(string name, CultureInfo? culture) => (string?)GetObjectInternal(name, culture, true, false, SafeMode);
 
         /// <summary>
         /// Returns a <see cref="MemoryStream"/> instance from the resource of the specified <paramref name="name"/>.
@@ -823,10 +828,16 @@ namespace KGySoft.Resources
         /// A <see cref="MemoryStream"/> object from the specified resource localized for the caller's current UI culture, or <see langword="null"/> if <paramref name="name" /> cannot be found in a resource set.
         /// </returns>
         /// <remarks>
-        /// <para>This method can be used also for byte array resources, regardless the value of the <see cref="SafeMode"/> property.</para>
-        /// <para>If <see cref="SafeMode"/> is <see langword="true"/>, and the resource represented by <paramref name="name"/> is neither a <see cref="MemoryStream"/> nor a byte array, then
-        /// instead of throwing an <see cref="InvalidOperationException"/>, this method returns a stream wrapper for the same string value that is returned by the <see cref="O:KGySoft.Resources.ResXResourceManager.GetString">GetString</see> method,
-        /// which will be the raw XML content for non-string resources.</para>
+        /// <para>This method can be used also for byte array resources, even in if <see cref="SafeMode"/> is <see langword="false"/>.</para>
+        /// <para>When <see cref="SafeMode"/> is <see langword="true"/>, this method returns a <see cref="MemoryStream"/> for any object, without throwing an exception.
+        /// For resources, which are neither <see cref="MemoryStream"/> nor <see cref="Array">byte[]</see> instances,
+        /// it returns a stream wrapper for the same string value that is returned by the <see cref="O:KGySoft.Resources.ResXResourceManager.GetString">GetString</see>/<see cref="GetMetaString">GetMetaString</see> methods.
+        /// <note type="warning">Please note though that the returned stream may not always be what you expect:
+        /// <list type="bullet">
+        /// <item>For resources that have a file reference, if the resource has not been deserialized yet, in <see cref="SafeMode"/> this method returns the stream representation of the file reference itself rather than the file content.</item>
+        /// <item>If the resource is serialized as a <see cref="BinaryFormatter"/> object graph, in <see cref="SafeMode"/> this method may return the raw serialization stream,
+        /// even if the deserialized instance would be a <see cref="MemoryStream"/>.</item>
+        /// </list></note></para>
         /// </remarks>
         /// <exception cref="ArgumentNullException"><paramref name="name"/> is <see langword="null"/>.</exception>
         /// <exception cref="ObjectDisposedException">The <see cref="ResXResourceManager"/> is already disposed.</exception>
@@ -837,18 +848,13 @@ namespace KGySoft.Resources
 
         /// <summary>
         /// Returns a <see cref="MemoryStream"/> instance from the resource of the specified <paramref name="name"/> and <paramref name="culture"/>.
+        /// <br/>See the <strong>Remarks</strong> section of the <see cref="GetStream(string)">GetStream</see> method for details.
         /// </summary>
         /// <param name="name">The name of the resource to retrieve.</param>
         /// <param name="culture">An object that represents the culture for which the resource is localized. If the resource is not localized for
         /// this culture, the resource manager uses fallback rules to locate an appropriate resource. If this value is
         /// <see langword="null"/>, the <see cref="CultureInfo" /> object is obtained by using the <see cref="CultureInfo.CurrentUICulture">CultureInfo.CurrentUICulture</see> property.</param>
         /// <returns>A <see cref="MemoryStream"/> object from the specified resource localized for the specified <paramref name="culture"/>, or <see langword="null"/> if <paramref name="name" /> cannot be found in a resource set.</returns>
-        /// <remarks>
-        /// <para>This method can be used also for byte array resources, regardless the value of the <see cref="SafeMode"/> property.</para>
-        /// <para>If <see cref="SafeMode"/> is <see langword="true"/>, and the resource represented by <paramref name="name"/> is neither a <see cref="MemoryStream"/> nor a byte array, then
-        /// instead of throwing an <see cref="InvalidOperationException"/>, this method returns a stream wrapper for the same string value that is returned by the <see cref="O:KGySoft.Resources.ResXResourceManager.GetString">GetString</see> method,
-        /// which will be the raw XML content for non-string resources.</para>
-        /// </remarks>
         /// <exception cref="ArgumentNullException"><paramref name="name"/> is <see langword="null"/>.</exception>
         /// <exception cref="ObjectDisposedException">The <see cref="ResXResourceManager"/> is already disposed.</exception>
         /// <exception cref="InvalidOperationException"><see cref="SafeMode"/> is <see langword="false"/>, and the type of the resource is neither <see cref="MemoryStream"/> nor <see cref="Array">byte[]</see>.</exception>
@@ -858,20 +864,38 @@ namespace KGySoft.Resources
         [UnconditionalSuppressMessage("TrimAnalysis", "IL3050:RequiresDynamicCode", Justification = "Streams never require dynamic code. When called for non-stream resources, an exception is expected anyway.")]
         public new virtual MemoryStream? GetStream(string name, CultureInfo? culture)
         {
-            object? value;
-            try
+            // Obtaining the ResXDataNode, and trying to get the value as stream directly from it.
+            MemoryStream? result;
+            object? resource = GetObjectInternal(name, culture, isString: false, cloneValue: false, safeMode: true);
+            bool safeMode = SafeMode;
+            switch (resource)
             {
-                value = GetObjectInternal(name, culture, false, false);
-            }
-            catch (Exception e) when (!SafeMode
-                && e is not (ArgumentNullException or ObjectDisposedException or MissingManifestResourceException or NotSupportedException or SerializationException or TypeLoadException or FileNotFoundException) 
-                && !e.IsCriticalOr(RuntimeFeature.IsDynamicCodeSupported))
-            {
-                // In AOT mode if obtaining as an object in unsafe mode fails for a non-stream resource, ensuring the same exception as in JITed mode
-                return Throw.InvalidOperationException<MemoryStream>(Res.ResourcesNonStreamResource(name), e);
+                case null:
+                    return null;
+                case ResXDataNode resx:
+                    if (resx.TryGetMemoryStreamDirect(safeMode, out result))
+                        return result;
+                    break;
+                default:
+                    return Throw.InvalidOperationException<MemoryStream>(Res.InternalError("ResXDataNode or CompiledResourceItem expected"));
             }
 
-            return ResXCommon.ToMemoryStream(name, value, SafeMode);
+            if (result != null)
+                return result;
+
+            // Here result was null because the value is not an actual memory stream, or it was not deserialized yet.
+            Debug.Assert(!safeMode, "In SafeMode TryGetMemoryStreamDirect should return null only if the resource is actually null");
+
+            // Non-safe mode: it may deserialize a MemoryStream even from a file ref or an embedded BF payload.
+            // It may reuse an already cached MemoryStream (though it's not expected after the attempt above), but passing false to cloneValue, because MemoryStream has a special handling, and other types are not returned, just used for validation
+            object? value = GetObjectInternal(name, culture, isString: false, cloneValue: false, safeMode: false);
+            return value switch
+            {
+                null => null, // not really expected, but a BF stream by IObjectReference may still return null
+                MemoryStream ms => ms,
+                byte[] array => new MemoryStream(array, false),
+                _ => Throw.InvalidOperationException<MemoryStream>(Res.ResourcesNonStreamResourceWithType(name, value.GetType()))
+            };
         }
 
         /// <summary>
@@ -895,7 +919,7 @@ namespace KGySoft.Resources
         [RequiresUnreferencedCode(ResXCommon.UnsafeReadRequiresUnreferencedCodeMessage)]
         [UnconditionalSuppressMessage("TrimAnalysis", "IL2046:RequiresUnreferencedCodeMismatch", Justification = "Regardless of the base type, it needs [RequiresUnreferencedCode].")]
         [UnconditionalSuppressMessage("TrimAnalysis", "IL3051:RequiresDynamicCodeMismatch", Justification = "Regardless of the base type, it needs [RequiresDynamicCode].")]
-        public override object? GetObject(string name) => GetObjectInternal(name, null, false, CloneValues);
+        public override object? GetObject(string name) => GetObjectInternal(name, null, false, CloneValues, SafeMode);
 
         /// <summary>
         /// Gets the value of the specified resource localized for the specified <paramref name="culture"/>.
@@ -921,7 +945,7 @@ namespace KGySoft.Resources
         [RequiresUnreferencedCode(ResXCommon.UnsafeReadRequiresUnreferencedCodeMessage)]
         [UnconditionalSuppressMessage("TrimAnalysis", "IL2046:RequiresUnreferencedCodeMismatch", Justification = "Unlike the base type, the interface needs it.")]
         [UnconditionalSuppressMessage("TrimAnalysis", "IL3051:RequiresDynamicCodeMismatch", Justification = "Unlike the base type, the interface needs it.")]
-        public override object? GetObject(string name, CultureInfo? culture) => GetObjectInternal(name, culture, false, CloneValues);
+        public override object? GetObject(string name, CultureInfo? culture) => GetObjectInternal(name, culture, false, CloneValues, SafeMode);
 
         /// <summary>
         /// Returns the value of the string metadata for the specified <paramref name="culture"/>.
@@ -945,10 +969,11 @@ namespace KGySoft.Resources
         /// For information about how to handle this exception, see the notes under <em>Instantiating a ResXResourceManager object</em> section of the description of the <see cref="ResXResourceManager"/> class.</exception>
         [UnconditionalSuppressMessage("TrimAnalysis", "IL2026:RequiresUnreferencedCode", Justification = "String values never require unreferenced code.")]
         [UnconditionalSuppressMessage("TrimAnalysis", "IL3050:RequiresDynamicCode", Justification = "String values never require dynamic code.")]
-        public string? GetMetaString(string name, CultureInfo? culture = null) => (string?)GetMetaInternal(name, culture, true, CloneValues);
+        public string? GetMetaString(string name, CultureInfo? culture = null) => (string?)GetMetaInternal(name, culture, true, CloneValues, SafeMode);
 
         /// <summary>
         /// Returns a <see cref="MemoryStream"/> instance from the metadata of the specified <paramref name="name"/> and <paramref name="culture"/>.
+        /// <br/>See the <strong>Remarks</strong> section of the <see cref="GetStream(string)">GetStream</see> method for details.
         /// </summary>
         /// <param name="name">The name of the metadata to retrieve.</param>
         /// <param name="culture">An object that represents the culture for which the metadata should be returned.
@@ -957,12 +982,6 @@ namespace KGySoft.Resources
         /// <br/>Default value: <see langword="null"/>.
         /// </param>
         /// <returns>A <see cref="MemoryStream"/> object from the specified metadata, or <see langword="null"/> if <paramref name="name" /> cannot be found in a resource set.</returns>
-        /// <remarks>
-        /// <para><see cref="GetMetaStream">GetMetaStream</see> can be used also for byte array metadata.</para>
-        /// <para>If <see cref="SafeMode"/> is <see langword="true"/> and <paramref name="name"/> is neither a <see cref="MemoryStream"/> nor a byte array metadata, then
-        /// instead of throwing an <see cref="InvalidOperationException"/> the method returns a stream wrapper for the same string value that is returned by the <see cref="O:KGySoft.Resources.ResXResourceManager.GetString">GetString</see> methods,
-        /// which will be the raw XML content for non-string metadata.</para>
-        /// </remarks>
         /// <exception cref="ArgumentNullException"><paramref name="name"/> is <see langword="null"/>.</exception>
         /// <exception cref="ObjectDisposedException">The <see cref="ResXResourceManager"/> is already disposed.</exception>
         /// <exception cref="InvalidOperationException"><see cref="SafeMode"/> is <see langword="false"/>, and the type of the metadata is neither <see cref="MemoryStream"/> nor <see cref="Array">byte[]</see>.</exception>
@@ -972,8 +991,38 @@ namespace KGySoft.Resources
         [UnconditionalSuppressMessage("TrimAnalysis", "IL3050:RequiresDynamicCode", Justification = "Streams never require dynamic code.")]
         public MemoryStream? GetMetaStream(string name, CultureInfo? culture = null)
         {
-            object? value = GetMetaInternal(name, culture, false, false);
-            return ResXCommon.ToMemoryStream(name, value, SafeMode);
+            // Obtaining the ResXDataNode, and trying to get the value as stream directly from it.
+            MemoryStream? result;
+            object? resource = GetMetaInternal(name, culture, isString: false, cloneValue: false, safeMode: true);
+            bool safeMode = SafeMode;
+            switch (resource)
+            {
+                case null:
+                    return null;
+                case ResXDataNode resx:
+                    if (resx.TryGetMemoryStreamDirect(safeMode, out result))
+                        return result;
+                    break;
+                default:
+                    return Throw.InvalidOperationException<MemoryStream>(Res.InternalError("ResXDataNode is expected"));
+            }
+
+            if (result != null)
+                return result;
+
+            // Here result was null because the value is not an actual memory stream, or it was not deserialized yet.
+            Debug.Assert(!safeMode, "In SafeMode TryGetMemoryStreamDirect should return null only if the resource is actually null");
+
+            // Non-safe mode: it may deserialize a MemoryStream even from a file ref or an embedded BF payload.
+            // It may reuse an already cached MemoryStream (though it's not expected after the attempt above), but passing false to cloneValue, because MemoryStream has a special handling, and other types are not returned, just used for validation
+            object? value = GetMetaInternal(name, culture, isString: false, cloneValue: false, safeMode: false);
+            return value switch
+            {
+                null => null, // not really expected, but a BF stream by IObjectReference may still return null
+                MemoryStream ms => ms,
+                byte[] array => new MemoryStream(array, false),
+                _ => Throw.InvalidOperationException<MemoryStream>(Res.ResourcesNonStreamResourceWithType(name, value.GetType()))
+            };
         }
 
         /// <summary>
@@ -998,7 +1047,7 @@ namespace KGySoft.Resources
         /// For information about how to handle this exception, see the notes under <em>Instantiating a ResXResourceManager object</em> section of the description of the <see cref="ResXResourceManager"/> class.</exception>
         [RequiresDynamicCode(ResXCommon.UnsafeReadRequiresDynamicCodeMessage)]
         [RequiresUnreferencedCode(ResXCommon.UnsafeReadRequiresUnreferencedCodeMessage)]
-        public object? GetMetaObject(string name, CultureInfo? culture = null) => GetMetaInternal(name, culture, false, CloneValues);
+        public object? GetMetaObject(string name, CultureInfo? culture = null) => GetMetaInternal(name, culture, false, CloneValues, SafeMode);
 
         /// <summary>
         /// Adds or replaces a resource object in the current <see cref="ResXResourceManager" /> with the specified
@@ -1492,7 +1541,7 @@ namespace KGySoft.Resources
 
         [RequiresDynamicCode("GetResourceInternal")]
         [RequiresUnreferencedCode("GetResourceInternal")]
-        private object? GetObjectInternal(string name, CultureInfo? culture, bool isString, bool cloneValue)
+        private object? GetObjectInternal(string name, CultureInfo? culture, bool isString, bool cloneValue, bool safeMode)
         {
             if (name == null!)
                 Throw.ArgumentNullException(Argument.name);
@@ -1502,7 +1551,7 @@ namespace KGySoft.Resources
             object? value;
             if (first != null)
             {
-                value = first.GetResourceInternal(name, IgnoreCase, isString, SafeMode, cloneValue);
+                value = first.GetResourceInternal(name, IgnoreCase, isString, safeMode, cloneValue);
                 if (value != null)
                     return value;
             }
@@ -1522,7 +1571,7 @@ namespace KGySoft.Resources
                     continue;
 
                 toCache ??= rs;
-                value = rs.GetResourceInternal(name, IgnoreCase, isString, SafeMode, cloneValue);
+                value = rs.GetResourceInternal(name, IgnoreCase, isString, safeMode, cloneValue);
                 if (value != null)
                 {
                     lock (syncRoot!)
@@ -1539,7 +1588,7 @@ namespace KGySoft.Resources
 
         [RequiresDynamicCode("ResXResourceSet.GetMetaInternal")]
         [RequiresUnreferencedCode("ResXResourceSet.GetMetaInternal")]
-        private object? GetMetaInternal(string name, CultureInfo? culture, bool isString, bool cloneValue)
+        private object? GetMetaInternal(string name, CultureInfo? culture, bool isString, bool cloneValue, bool safeMode)
         {
             if (name == null!)
                 Throw.ArgumentNullException(Argument.name);
@@ -1548,7 +1597,7 @@ namespace KGySoft.Resources
             ResXResourceSet? rs = GetResXResourceSet(culture ?? CultureInfo.InvariantCulture, ResourceSetRetrieval.LoadIfExists, false);
             if (rs == null && ThrowException)
                 GetResXResourceSet(CultureInfo.InvariantCulture, ResourceSetRetrieval.GetIfAlreadyLoaded, true);
-            return rs?.GetMetaInternal(name, IgnoreCase, isString, SafeMode, cloneValue);
+            return rs?.GetMetaInternal(name, IgnoreCase, isString, safeMode, cloneValue);
         }
 
         /// <summary>

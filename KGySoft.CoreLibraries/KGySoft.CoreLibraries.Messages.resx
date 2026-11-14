@@ -1144,9 +1144,6 @@ You may try to specify the expected type or use the unsafe GetValue if the resou
   <data name="Resources_NonStringResourceWithTypeFormat" xml:space="preserve">
     <value>Type of resource "{0}" is not string but "{1}" - enable SafeMode or use GetObject instead.</value>
   </data>
-  <data name="Resources_NonStreamResourceFormat" xml:space="preserve">
-    <value>Type of resource "{0}" is not MemoryStream - enable SafeMode or use GetObject instead.</value>
-  </data>
   <data name="Resources_NonStreamResourceWithTypeFormat" xml:space="preserve">
     <value>Type of resource "{0}" is not MemoryStream but "{1}" - enable SafeMode or use GetObject instead.</value>
   </data>

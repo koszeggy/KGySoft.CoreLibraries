@@ -15,6 +15,8 @@
 
 #region Usings
 
+#region Used Namespaces
+
 using System;
 using System.Collections;
 using System.ComponentModel;
@@ -42,6 +44,16 @@ using KGySoft.IO;
 using KGySoft.Reflection;
 using KGySoft.Serialization;
 using KGySoft.Serialization.Binary;
+
+#endregion
+
+#region Used Aliases
+
+#if NET11_0_OR_GREATER
+using StringStream = KGySoft.IO.StringStream;
+#endif
+
+#endregion
 
 #endregion
 
@@ -680,7 +692,7 @@ namespace KGySoft.Resources
             // stream - trying to get it as memory stream, which has a special handling
             if (value is Stream stream)
             {
-                cachedValue = AsMemoryStream(stream) ?? stream;
+                cachedValue = stream.AsMemoryStream() ?? stream;
                 return;
             }
 
@@ -919,14 +931,6 @@ namespace KGySoft.Resources
             return false;
         }
 #endif
-
-        private static MemoryStream? AsMemoryStream(Stream s) => s switch
-        {
-            MemoryStream ms => ms, // derived types are accepted
-            UnmanagedMemoryStream ums => new UnmanagedMemoryStreamWrapper(ums),
-            _ when s.Length == 0 => new MemoryStream(Reflector.EmptyArray<byte>()),
-            _ => null
-        };
 
         #endregion
 
@@ -1181,6 +1185,7 @@ namespace KGySoft.Resources
         [RequiresUnreferencedCode("Relevant when getting a non-string resource, the data is not present, and obtaining it needs a type converter or binary serialization.")]
         internal object? GetUnsafeValueInternal(ITypeResolutionService? typeResolver, bool isString, bool cloneValue, bool cleanup, string? basePath)
         {
+#warning review caching conditions
             if (cachedValue is string || !isString && cachedValue is ValueType or Type)
                 return cachedValue;
             if (cachedValue == ResXNullRef.Value)
@@ -1224,6 +1229,78 @@ namespace KGySoft.Resources
 
             Throw.InvalidOperationException(Res.ResourcesNonStringResourceWithType(Name, result.GetType().GetName(TypeNameKind.LongName)));
             return null;
+        }
+
+        /// <summary>
+        /// Trying to get the value as a memory stream. In safe mode returns null only if the resource is actually null;
+        /// otherwise, it wraps whatever raw value into a stream (similarly to getting the value as a string).
+        /// In non-safe mode returns null if there is no deserialized memory stream available - the caller should go for a 2nd attempt with GetValue/GetUnsafeValueInternal.
+        /// </summary>
+        internal bool TryGetMemoryStreamDirect(bool safeMode, out MemoryStream? result)
+        {
+            // cached memory stream (including derived types) - trying to avoid reallocating the buffer
+            if (cachedValue is MemoryStream ms)
+            {
+                result = new MemoryStream(ms.TryGetInternalBuffer() ?? ms.ToArray(), false);
+                return true;
+            }
+
+            // the cached value is a byte array, and the raw data is not available: using the (possibly already mutated) byte array
+            if (nodeInfo == null && cachedValue is byte[] bytes && bytes.GetType() == typeof(byte[])) // type check: to avoid sbyte[] match
+            {
+                result = new MemoryStream(bytes, false);
+                return true;
+            }
+
+            // actual null resource
+            if (cachedValue == ResXNullRef.Value || (cachedValue == null && fileRef == null && IsNullRef(AssemblyQualifiedName)))
+            {
+                result = null;
+                return true;
+            }
+
+            // other value in non-safe mode: returning a null result, and expecting a follow-up call that deserializes the value
+            if (!safeMode)
+            {
+                result = null;
+                return false;
+            }
+
+            // SafeMode: always retuning anything as a valid stream to prevent crashing an application just by manipulating a resource.
+            // NOTE: in safe mode file refs are not resolved (a manipulated file may cause even an OutOfMemoryException), so only
+            //       embedded streams and byte arrays are actually returned. Also note that BinaryFormatter payloads are returned as
+            //       raw streams, even if they contain a MemoryStream inside.
+            string data = cloneData?.ValueData ?? nodeInfo?.ValueData
+                ?? fileRef?.ToString()
+                ?? (cachedValue == null
+                    ? Throw.InvalidOperationException<string>(Res.InternalError("No value found"))
+                    : cachedValue.ToStringInternal(CultureInfo.InvariantCulture) ?? String.Empty);
+
+            string? mimeType = MimeType;
+            if (mimeType == ResXCommon.ByteArraySerializedObjectMimeType || mimeType?.In(ResXCommon.BinSerializedMimeTypes) == true)
+            {
+                try
+                {
+                    result = new MemoryStream(FromBase64WrappedString(data), false);
+
+                    // Actual memory stream: caching, and setting AQN (because getting the AssemblyQualifiedName property creates a non-validated value of it)
+                    // NOTE: not caching a byte[], because it can be mutated when returned by GetUnsafeValueInternal
+                    if (nodeInfo?.TypeName != null && typeof(MemoryStream).MatchesName(AssemblyQualifiedName))
+                    {
+                        cachedValue = result;
+                        aqnValid = true;
+                        assemblyQualifiedName = result.GetType().AssemblyQualifiedName;
+                        return true;
+                    }
+                }
+                catch (Exception e) when (!e.IsCritical())
+                {
+                    // invalid base64 string, fallback to StringStream
+                }
+            }
+
+            result = new StringStream(data);
+            return true;
         }
 
         /// <summary>
@@ -1350,7 +1427,7 @@ namespace KGySoft.Resources
                     return;
 
                 case ResourceTypeCode.Stream:
-                    cachedValue = AsMemoryStream(compiledRes.GetRawData()) ?? Throw.InvalidOperationException<MemoryStream>(Res.InternalError("Unexpected stream type from CompiledResourceSet.GetRawData"));
+                    cachedValue = compiledRes.GetRawData().AsMemoryStream() ?? Throw.InvalidOperationException<MemoryStream>(Res.InternalError("Unexpected stream type from CompiledResourceSet.GetRawData"));
                     return;
 
                 case ResourceTypeCode.UserType:
@@ -1928,10 +2005,11 @@ namespace KGySoft.Resources
             // we have no value yet: deserializing from FileRef or .resx data
             if (cachedValue == null)
             {
-                // Note: not cleaning up if when cloning
+                // Note: not cleaning up when cloning
                 object? result = GetValue(typeResolver, basePath);
 
                 // fileRef of a type that has to be cloned: immediately creating an in-memory serialized cache so further clone requests will not access the file again
+#warning review caching conditions
                 if (fileRef != null && cachedValue is not (string or MemoryStream or ValueType or Type))
                     cloneData ??= TryCreateClonedData();
 

@@ -213,6 +213,38 @@ namespace KGySoft.Resources
             ? GetValueSafe(isString)
             : DoGetValue(isString, cloneValue, false);
 
+        /// <summary>
+        /// Trying to get the value as a memory stream. In safe mode returns null only if the resource is actually null.
+        /// In non-safe mode returns null if there is no deserialized memory stream available - depending on TypeCode, the caller should go for a 2nd attempt with GetValue[Internal].
+        /// </summary>
+        internal MemoryStream? TryGetMemoryStreamDirect(bool safeMode)
+        {
+            // cached memory stream - trying to avoid reallocating the buffer
+            if (cachedValue is MemoryStream ms)
+                return new MemoryStream(ms.TryGetInternalBuffer() ?? ms.ToArray(), false);
+
+            // actual stream
+            if (typeCode == ResourceTypeCode.Stream)
+            {
+                // The result is normally an UnmanagedMemoryStream, but on partially trusted domains an actual MemoryStream is returned.
+                Stream stream = GetRawData();
+#if NETFRAMEWORK || NETSTANDARD2_0
+                cachedValue ??= stream as MemoryStream; // caching only actual MemoryStream, because its buffer can be accessed even after disposing
+#endif
+                return stream.AsMemoryStream();
+            }
+
+            // actual null resource
+            if (typeCode == ResourceTypeCode.Null)
+                return null;
+
+            if (typeCode == ResourceTypeCode.ByteArray || safeMode)
+                return GetRawData().AsMemoryStream();
+
+            // other value in non-safe mode: returning a null result, and depending on TypeCode, expecting a follow-up call that deserializes the value
+            return null;
+        }
+
         #endregion
 
         #region Private Methods
@@ -257,6 +289,10 @@ namespace KGySoft.Resources
                 Debug.Assert(cachedValue is string);
                 return cachedValue;
             }
+
+            // special handling for memory stream: though not returning the cached value, trying to avoid cloning the buffer
+            if (cachedValue is MemoryStream ms)
+                return new MemoryStream(ms.TryGetInternalBuffer() ?? ms.ToArray(), false);
 
             bool? needsCloning = null;
             bool toLoad = cachedValue == null || cloneValue && (needsCloning = NeedsCloning()).Value;

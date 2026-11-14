@@ -27,7 +27,6 @@ using KGySoft.Reflection;
 
 namespace KGySoft.IO
 {
-    [Serializable]
     internal sealed class StringStream : MemoryStream
     {
         #region Fields
@@ -42,8 +41,8 @@ namespace KGySoft.IO
 
         #region Properties
 
-        public override bool CanRead => true;
-        public override bool CanSeek => true;
+        public override bool CanRead => position >= 0;
+        public override bool CanSeek => position >= 0;
         public override bool CanWrite => false;
 
         public override long Length

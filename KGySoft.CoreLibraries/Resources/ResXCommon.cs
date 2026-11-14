@@ -15,33 +15,16 @@
 
 #region Usings
 
-#region Used Namespaces
-
 using System;
 using System.Diagnostics.CodeAnalysis;
-using System.IO;
 using System.Reflection;
-using System.Runtime.CompilerServices;
 #if NETFRAMEWORK
 using System.Runtime.Serialization;
 #endif
 using System.Xml;
 
 using KGySoft.CoreLibraries;
-#if !NET11_0_OR_GREATER
-using KGySoft.IO;
-#endif
 using KGySoft.Reflection;
-
-#endregion
-
-#region Used Aliases
-
-#if NET11_0_OR_GREATER
-using StringStream = KGySoft.IO.StringStream;
-#endif
-
-#endregion
 
 #endregion
 
@@ -154,8 +137,6 @@ namespace KGySoft.Resources
 
         #region Methods
 
-        #region Internal Methods
-
         /// <summary>
         /// Gets assembly info for the corresponding type. If the delegate is provided it is used to get this information.
         /// </summary>
@@ -236,98 +217,6 @@ namespace KGySoft.Resources
             return soapFormatter;
         }
 #endif
-
-        internal static MemoryStream? ToMemoryStream(string name, object? value, bool safeMode)
-        {
-            if (value == null)
-                return null;
-
-            if (value is ResXDataNode node)
-                return ToStreamSafe(node);
-
-            if (CanGetAsMemoryStream(value, safeMode, out MemoryStream? result))
-                return result;
-
-            Throw.InvalidOperationException(Res.ResourcesNonStreamResourceWithType(name, value.GetType()));
-            return default;
-        }
-
-        #endregion
-
-        #region Private Methods
-
-        private static bool CanGetAsMemoryStream(object value, bool safeMode, [MaybeNullWhen(false)]out MemoryStream result)
-        {
-            // .NET issue: is operator would capture sbyte[], too (https://stackoverflow.com/q/33896316/5114784)
-            if (value.GetType() == Reflector.ByteArrayType)
-            {
-                // ReSharper disable once AssignNullToNotNullAttribute
-                result = new MemoryStream((byte[])value, false);
-                return true;
-            }
-
-            if (value is MemoryStream ms)
-            {
-                result = ms.GetType() == typeof(MemoryStream)
-                    ? new MemoryStream(ms.TryGetInternalBuffer() ?? ms.ToArray(), false)
-                    : ms;
-                return true;
-            }
-
-            if (!safeMode)
-            {
-                result = null;
-                return false;
-            }
-
-            if (value is string s)
-            {
-                result = new StringStream(s);
-                return true;
-            }
-
-            result = new StringStream(value.ToString() ?? String.Empty);
-            return true;
-        }
-
-        [UnconditionalSuppressMessage("TrimAnalysis", "IL2026:RequiresUnreferencedCode", Justification = "GetValueSafe without expected type, GetDataNodeInfo is not called in AOT mode.")]
-        [UnconditionalSuppressMessage("TrimAnalysis", "IL3050:RequiresDynamicCode", Justification = "GetValueSafe without expected type, GetDataNodeInfo is not called in AOT mode.")]
-        private static MemoryStream? ToStreamSafe(ResXDataNode node)
-        {
-            object? value = node.ValueInternal;
-
-            // not deserialized yet
-            if (value == null)
-            {
-                string? typeName = node.FileRef?.TypeName ?? node.AssemblyQualifiedName;
-                if (typeName != null)
-                {
-                    string fullName = TypeResolver.StripName(typeName, false);
-                    if (fullName == TypeResolver.StringTypeFullName
-                        || fullName == Reflector.ByteArrayType.GetName(TypeNameKind.FullName)
-                        || fullName == typeof(MemoryStream).GetName(TypeNameKind.FullName))
-                    {
-                        value = node.GetValueSafe();
-                    }
-                }
-            }
-
-            if (value is ResXNullRef)
-                return null;
-
-            if (value != null && CanGetAsMemoryStream(value, false, out MemoryStream? result))
-                return result;
-
-            // not a supported type or type cannot be determined: by raw value
-            string? stringValue = node.ValueData;
-            stringValue ??= RuntimeFeature.IsDynamicCodeSupported
-                ? node.GetDataNodeInfo(null, null).ValueData!
-                : value?.ToString() ?? value?.GetType().ToString() ?? String.Empty;
-
-            return new StringStream(stringValue);
-        }
-
-        #endregion
 
         #endregion
     }
