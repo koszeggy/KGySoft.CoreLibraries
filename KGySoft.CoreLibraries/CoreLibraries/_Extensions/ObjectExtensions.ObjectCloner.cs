@@ -19,7 +19,6 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
-using System.Runtime.CompilerServices;
 using System.Security;
 
 using KGySoft.Reflection;
@@ -69,25 +68,12 @@ namespace KGySoft.CoreLibraries
                 var type = obj.GetType();
 
                 // non-cloned types
-                if (!IsDeepCloned(type))
+                if (type.CanOmitCloning())
                     return obj;
 
                 // actual cloning
                 return new ObjectCloner(customClone).CreateClone(obj, true, true);
             }
-
-            #endregion
-
-            #region Private Methods
-
-            [UnconditionalSuppressMessage("TrimAnalysis", "IL3050:RequiresDynamicCode", Justification = "IsManaged is not called in AOT mode.")]
-            private static bool IsDeepCloned([DynamicallyAccessedMembers(DynamicallyAccessedMembers.AllFields)]Type type)
-                => !type.IsPrimitive
-                && type != Reflector.StringType
-                && !type.IsEnum
-                && !type.IsDelegate()
-                && !type.IsRuntimeType()
-                && (!RuntimeFeature.IsDynamicCodeSupported || type.IsManaged()); // in AOT mode not checking IsManaged because IsReferenceOrContainsReferences<T> may fail for internal types
 
             #endregion
 
@@ -100,7 +86,7 @@ namespace KGySoft.CoreLibraries
             private object CreateClone(object obj, bool handleReference, bool isRoot = false)
             {
                 var type = obj.GetType();
-                Debug.Assert(!isRoot || IsDeepCloned(type));
+                Debug.Assert(!isRoot || !type.CanOmitCloning());
 
                 object? clone = null;
 
@@ -115,7 +101,7 @@ namespace KGySoft.CoreLibraries
                     clone = customClone?.Invoke(obj);
 
                     // cloning is not needed (using self instance)
-                    if (clone == null && !IsDeepCloned(type))
+                    if (clone == null && type.CanOmitCloning())
                         clone = obj;
                 }
 
@@ -156,7 +142,7 @@ namespace KGySoft.CoreLibraries
                 Type elementType = type.GetElementType()!;
 
                 // not even a simple copy is necessary because target is a shallow clone
-                if (customClone == null && !IsDeepCloned(elementType))
+                if (customClone == null && elementType.CanOmitCloning())
                     return;
 
                 bool handleReferences = !elementType.IsValueType;

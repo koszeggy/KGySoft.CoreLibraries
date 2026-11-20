@@ -124,7 +124,7 @@ namespace KGySoft.Resources
             }
 
             [RequiresUnreferencedCode(TypeResolver.RequiresUnreferencedCode)]
-            internal static object ConvertFrom(string stringValue, Type? objectType, string? basePath)
+            internal static object ConvertFrom(string stringValue, Type? objectType, string? basePath, out byte[]? rawBytes)
             {
                 if (stringValue == null!)
                     Throw.ArgumentNullException(Argument.stringValue);
@@ -138,8 +138,8 @@ namespace KGySoft.Resources
                 // Security note: the TryToLoadAssemblies flag makes possible to load any (potentially harmful) assemblies,
                 // but it does not affect any public access via the ResXDataNode, which resolves the type in a safe or unsafe way,
                 // and then passes non-null objectType here.
-                Type? toCreate = objectType ?? TypeResolver.ResolveType(parts[1], null,
-                    ResolveTypeOptions.AllowPartialAssemblyMatch | ResolveTypeOptions.TryToLoadAssemblies | ResolveTypeOptions.ThrowError);
+                Type toCreate = objectType ?? TypeResolver.ResolveType(parts[1], null,
+                    ResolveTypeOptions.AllowPartialAssemblyMatch | ResolveTypeOptions.TryToLoadAssemblies | ResolveTypeOptions.ThrowError)!;
 
                 // string: consider encoding
                 if (toCreate == Reflector.StringType)
@@ -148,25 +148,24 @@ namespace KGySoft.Resources
                     if (parts.Length > 2)
                         textFileEncoding = Encoding.GetEncoding(parts[2]);
 
+                    rawBytes = null;
                     using StreamReader sr = new StreamReader(fileName, textFileEncoding);
                     return sr.ReadToEnd();
                 }
 
                 // binary: unless a byte array or memory stream is requested, creating the result from stream
-                byte[] buffer;
-
                 if (!File.Exists(fileName))
                     Throw.FileNotFoundException(Res.ResourcesFileRefFileNotFound(fileName), fileName);
                 using (FileStream s = new FileStream(fileName, FileMode.Open, FileAccess.Read, FileShare.Read))
-                    buffer = s.ToArray();
+                    rawBytes = s.ToArray();
 
                 if (toCreate == Reflector.ByteArrayType)
-                    return buffer;
+                    return rawBytes;
 
-                var memStream = new MemoryStream(buffer);
+                var memStream = new MemoryStream(rawBytes);
                 return toCreate == typeof(MemoryStream)
                     ? memStream
-                    : toCreate!.CreateInstance(typeof(MemoryStream), memStream);
+                    : toCreate.CreateInstance(typeof(Stream), memStream);
             }
 
             #endregion
@@ -182,7 +181,7 @@ namespace KGySoft.Resources
             [UnconditionalSuppressMessage("TrimAnalysis", "IL2046:RequiresUnreferencedCodeMismatch",
                 Justification = "No matter what how the base is annotated, this needs [RequiresUnreferencedCode]. But the method is available via a public annotated route, originating from ResXDataNode.GetValue.")]
             [RequiresUnreferencedCode(TypeResolver.RequiresUnreferencedCode)]
-            public override object? ConvertFrom(ITypeDescriptorContext? context, CultureInfo? culture, object? value) => value is string stringValue ? ConvertFrom(stringValue, null, null) : null;
+            public override object? ConvertFrom(ITypeDescriptorContext? context, CultureInfo? culture, object? value) => value is string stringValue ? ConvertFrom(stringValue, null, null, out var _) : null;
 
             #endregion
 
@@ -389,7 +388,7 @@ namespace KGySoft.Resources
         #region Internal Methods
 
         [RequiresUnreferencedCode(TypeResolver.RequiresUnreferencedCode)]
-        internal object GetValue(Type objectType, string? basePath) => Converter.ConvertFrom(ToString(), objectType, basePath);
+        internal object GetValue(Type objectType, string? basePath, out byte[]? rawBytes) => Converter.ConvertFrom(ToString(), objectType, basePath, out rawBytes);
 
         #endregion
 

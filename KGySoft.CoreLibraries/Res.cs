@@ -1226,6 +1226,9 @@ namespace KGySoft
         /// <summary>The type of resource '{0}' is expected to be {1}, but it was {2}.</summary>
         internal static string ResourcesTypeMismatch(string name, Type expected, Type actual) => Get("Resources_TypeMismatchFormat", name, expected.GetName(TypeNameKind.LongName), actual.GetName(TypeNameKind.LongName));
 
+        /// <summary>The raw value of the of resource '{0}' is expected to be a valid base64 string at line {1}, position {2}.</summary>
+        internal static string ResourcesInvalidBase64String(string name, int line, int col) => Get("Resources_InvalidBase64StringFormat", name, line, col);
+
         #endregion
 
         #region Serialization (any ways)

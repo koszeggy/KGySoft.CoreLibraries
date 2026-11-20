@@ -33,6 +33,10 @@ namespace KGySoft.Resources
 
         #region Methods
 
+        /// <summary>
+        /// Gets the resource. In safe mode it should either return a safe resource wrapper (when isString is false), or a string for any resource types.
+        /// In unsafe mode it should return the actual resource, or throw if isString is true, but the actual resource is not a string.
+        /// </summary>
         [RequiresDynamicCode(ResXCommon.UnsafeReadRequiresDynamicCodeMessage)]
         [RequiresUnreferencedCode(ResXCommon.UnsafeReadRequiresUnreferencedCodeMessage)]
         object? GetResource(string name, bool ignoreCase, bool isString, bool asSafe, bool cloneValue);

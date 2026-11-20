@@ -1190,7 +1190,7 @@ namespace KGySoft.Resources
                 return node;
 
             if (forceEmbeddedResources)
-                node = new ResXDataNode(node.Name, node.GetValue(null, basePath, !safeMode && !cloneValues && autoFreeXmlData));
+                node = new ResXDataNode(node.Name, node.GetValue(null, basePath, !safeMode && !cloneValues && autoFreeXmlData), false);
             else if (adjustPath && !Path.IsPathRooted(fileRef.FileName))
             {
                 Debug.Assert(basePath != null);
@@ -1217,8 +1217,8 @@ namespace KGySoft.Resources
                 if (data.TryGetValue(name, out ResXDataNode? result))
                 {
                     return asSafe
-                        ? result.GetSafeValueInternal(isString, cloneValue)
-                        : result.GetUnsafeValueInternal(null, isString, cloneValue, autoFreeXmlData, basePath);
+                        ? isString ? result.GetStringSafe() : result
+                        : result.GetValueInternal(null, isString, cloneValue, autoFreeXmlData, basePath);
                 }
 
                 if (!ignoreCase)
@@ -1228,8 +1228,8 @@ namespace KGySoft.Resources
                 if (dataCaseInsensitive.TryGetValue(name, out result))
                 {
                     return asSafe
-                        ? result.GetSafeValueInternal(isString, cloneValue)
-                        : result.GetUnsafeValueInternal(null, isString, cloneValue, autoFreeXmlData, basePath);
+                        ? isString ? result.GetStringSafe() : result
+                        : result.GetValueInternal(null, isString, cloneValue, autoFreeXmlData, basePath);
                 }
             }
 
@@ -1250,10 +1250,9 @@ namespace KGySoft.Resources
                 if (data.TryGetValue(name, out ResXDataNode? valueNode) && valueNode.ValueInternal == (value ?? ResXNullRef.Value))
                     return;
 
-                valueNode = new ResXDataNode(name, value);
+                valueNode = new ResXDataNode(name, value, false);
                 data[name] = valueNode;
-                if (dataIgnoreCase != null)
-                    dataIgnoreCase[name] = valueNode;
+                dataIgnoreCase?[name] = valueNode;
 
                 isModified = true;
             }

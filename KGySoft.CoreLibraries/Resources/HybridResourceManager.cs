@@ -751,8 +751,9 @@ namespace KGySoft.Resources
             Debug.Assert(!safeMode, "In SafeMode TryGetMemoryStreamDirect should return null only if the resource is actually null");
 
             // Non-safe mode: it may deserialize a MemoryStream even from a file ref or an embedded BF payload.
-            // It may reuse an already cached MemoryStream (though it's not expected after the attempt above), but passing false to cloneValue, because MemoryStream has a special handling, and other types are not returned, just used for validation
-            object? value = GetObjectInternal(name, culture, isString: false, cloneValue: false, safeMode: false);
+            // It may reuse an already cached MemoryStream (though it's not expected after the attempt above).
+            // Though memory streams are handled in a special way, if the actual type of the resource is not a stream, passing CloneValues matters.
+            object? value = GetObjectInternal(name, culture, isString: false, CloneValues, safeMode: false);
             return value switch
             {
                 null => null, // not really expected, but a BF stream by IObjectReference may still return null
@@ -1275,20 +1276,7 @@ namespace KGySoft.Resources
         [RequiresDynamicCode("IResourceSetInternal.GetResource, matters in unsafe mode only")]
         [RequiresUnreferencedCode("IResourceSetInternal.GetResource, matters in unsafe mode only")]
         private protected object? GetResourceFromAny(IResourceSetInternal rs, string name, bool isString, bool cloneValue, bool safeMode)
-        {
-            object? result = Unwrap(rs).GetResource(name, IgnoreCase, isString, safeMode, cloneValue);
-
-            if (result == null)
-                return null;
-
-            if (!isString || result is string)
-                return result;
-            if (safeMode)
-                return result.ToString();
-
-            Throw.InvalidOperationException(Res.ResourcesNonStringResourceWithType(name, result.GetType().GetName(TypeNameKind.LongName)));
-            return null;
-        }
+            => Unwrap(rs).GetResource(name, IgnoreCase, isString, safeMode, cloneValue);
 
         /// <summary>
         /// Gets whether a cached proxy can be accepted as a result.

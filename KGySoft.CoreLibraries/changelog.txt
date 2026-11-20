@@ -109,6 +109,14 @@
        returning ResXResourceDataNode instances for .resx resources in safe mode.
   + New IgnoreBinaryParseErrors property: Similar to the already existing IgnoreResXParseErrors property, but for
     compiled binary resources.
+! ResXDataNode class:
+  ! GetValue[Safe] methods: They no longer cache the result automatically, only when it is safe to always return
+    the same instance. This behavior is similar to obtaining a resource via a resource set or manager, and the
+    CloneValues property is true (default). Though these methods still keep returning the same instance if the
+    ResXDataNode instance was manually created by the user from a custom object.
+  * Optimized deserialization: when a cloned value is obtained repeatedly, the second and further times may perform
+    better.
+  * Optimized allocation: Cleaning up the raw XML data is now possible even for specific cloned types.
 + New CompiledResourceItem class: allows examining a compiled binary resource entry before actually deserializing
   it. See also the HybridResourceManager/DynamicResourceManager changes above.
 + New CompiledResourceFormat enum

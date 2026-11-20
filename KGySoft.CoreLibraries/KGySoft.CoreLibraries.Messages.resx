@@ -1095,6 +1095,9 @@ If the collection has an initializer constructor, then using XmlSerializer.Seria
   <data name="Resources_TypeMismatchFormat" xml:space="preserve">
     <value>The type of resource '{0}' is expected to be {1}, but it was {2}.</value>
   </data>
+  <data name="Resources_InvalidBase64StringFormat" xml:space="preserve">
+    <value>The raw value of the of resource '{0}' is expected to be a valid base64 string at line {1}, position {2}.</value>
+  </data>
   <data name="Resources_TypeResolverInSafeModeNotSupported" xml:space="preserve">
     <value>In safe mode it is not supported to resolve types by a type resolution service.</value>
   </data>

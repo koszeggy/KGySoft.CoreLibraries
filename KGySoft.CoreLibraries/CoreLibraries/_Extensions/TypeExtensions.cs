@@ -1152,6 +1152,15 @@ namespace KGySoft.CoreLibraries
         internal static void EnsureType(this Type type) { } 
 #endif
 
+        [UnconditionalSuppressMessage("TrimAnalysis", "IL3050:RequiresDynamicCode", Justification = "IsManaged is not called in AOT mode.")]
+        internal static bool CanOmitCloning(this Type type)
+            => type.IsPrimitive
+            || type == Reflector.StringType
+            || type.IsEnum
+            || type.IsDelegate()
+            || type.IsRuntimeType()
+            || (RuntimeFeature.IsDynamicCodeSupported && !type.IsManaged()); // in AOT mode not checking IsManaged because IsReferenceOrContainsReferences<T> may fail for internal types
+
         #endregion
 
         #region Private Methods

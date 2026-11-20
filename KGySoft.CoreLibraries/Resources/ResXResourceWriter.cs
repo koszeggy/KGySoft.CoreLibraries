@@ -804,7 +804,7 @@ namespace KGySoft.Resources
             if (value is ResXDataNode node)
             {
                 if (name != node.Name)
-                    node = new ResXDataNode(name, value);
+                    node = new ResXDataNode(name, value, false);
                 AddMetadata(node);
             }
             else
@@ -848,7 +848,7 @@ namespace KGySoft.Resources
             if (value is ResXDataNode node)
             {
                 if (name != node.Name)
-                    node = new ResXDataNode(name, value);
+                    node = new ResXDataNode(name, value, false);
                 AddResource(node);
             }
             else
@@ -1007,7 +1007,7 @@ namespace KGySoft.Resources
             }
 
             // 3.) Any other (including null and ResXFileRef (and WinForms.ResXDataNode/ResXFileRef, too))
-            ResXDataNode node = new ResXDataNode(name, value);
+            ResXDataNode node = new ResXDataNode(name, value, false);
             AddDataRow(elementName, name, node);
         }
 

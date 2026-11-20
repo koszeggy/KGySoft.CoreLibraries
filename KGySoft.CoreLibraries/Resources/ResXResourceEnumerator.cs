@@ -71,8 +71,8 @@ namespace KGySoft.Resources
                     return new DictionaryEntry(current.Key, current.Value.ValueInternal);
 
                 return new DictionaryEntry(current.Key, owner.SafeMode 
-                    ? current.Value.GetSafeValueInternal(false, owner.CloneValues) 
-                    : current.Value.GetUnsafeValueInternal(owner.TypeResolver, false, owner.CloneValues, owner.AutoFreeXmlData, owner.BasePath));
+                    ? current.Value
+                    : current.Value.GetValueInternal(owner.TypeResolver, false, owner.CloneValues, owner.AutoFreeXmlData, owner.BasePath));
             }
         }
 
