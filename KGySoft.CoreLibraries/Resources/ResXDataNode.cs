@@ -482,7 +482,6 @@ namespace KGySoft.Resources
 
         #region Static Fields
 
-        private static readonly char[] specialChars = [' ', '\r', '\n'];
         private static readonly Type[] nonCompatibleModeNativeTypes =
         {
             Reflector.IntPtrType,
@@ -1874,34 +1873,33 @@ namespace KGySoft.Resources
                 }
             }
 
-            TryGenerateNodeInfo();
-            if (cachedRawData != null || nodeInfo is not { ValueData: not null } info || MimeType is not string mimeType)
-                return;
-
-            BitFields rawDataType = BitFields.None;
-            if (mimeType == ResXCommon.ByteArraySerializedObjectMimeType || MimeType?.In(ResXCommon.BinSerializedMimeTypes) == true)
+            DataNodeInfo info;
+            if (nodeInfo is { ValueData: string, TypeName: string typeName } infoArray && Reflector.ByteArrayType.MatchesName(typeName))
+                info = infoArray;
+            else
             {
-                rawDataType = mimeType switch
-                {
-                    ResXCommon.ByteArraySerializedObjectMimeType => BitFields.TypeConverterArray,
-                    ResXCommon.KGySoftSerializedObjectMimeType => BitFields.BinarySerializationFormatterStream,
-                    _ => mimeType.In(ResXCommon.BinSerializedMimeTypes) ? BitFields.BinaryFormatterStream
+                TryGenerateNodeInfo();
+                if (cachedRawData != null || nodeInfo is not { ValueData: not null } infoMime || MimeType is not string)
+                    return;
+
+                info = infoMime;
+            }
+
+            BitFields rawDataType = info.MimeType switch
+            {
+                null => BitFields.ByteArray,
+                ResXCommon.ByteArraySerializedObjectMimeType => BitFields.TypeConverterArray,
+                ResXCommon.KGySoftSerializedObjectMimeType => BitFields.BinarySerializationFormatterStream,
+                _ => info.MimeType.In(ResXCommon.BinSerializedMimeTypes) ? BitFields.BinaryFormatterStream
 #if NETFRAMEWORK
-                        : mimeType.In(ResXCommon.SoapSerializedMimeTypes) ? BitFields.SoapFormatterStream
+                    : info.MimeType.In(ResXCommon.SoapSerializedMimeTypes) ? BitFields.SoapFormatterStream
 #endif
-                        : Throw.NotSupportedException<BitFields>(Res.ResourcesMimeTypeNotSupported(mimeType, info.Line, info.Column))
-                };
-            }
+                    : Throw.NotSupportedException<BitFields>(Res.ResourcesMimeTypeNotSupported(info.MimeType, info.Line, info.Column))
+            };
 
-            try
-            {
-                cachedRawData = FromBase64WrappedString(info.ValueData);
+            cachedRawData = ResXCommon.FromBase64(info.ValueData);
+            if (cachedRawData != null)
                 RawDataType = rawDataType;
-            }
-            catch (Exception e) when (!e.IsCritical())
-            {
-                // Could not obtain the non-fileRef serialized data. In worst case the error will be thrown when actually trying to deserialize the value
-            }
         }
 
         private void TryGenerateNodeInfo()
@@ -1994,7 +1992,7 @@ namespace KGySoft.Resources
                     return ResXNullRef.Value;
 
                 Debug.Assert(cachedRawData == null, "Result should have been returned by DeserializeFromCachedRawData");
-                byte[] result = cachedRawData = FromBase64WrappedString(valueData);
+                byte[] result = cachedRawData = ResXCommon.FromBase64(valueData, dataNodeInfo);
                 RawDataType = BitFields.ByteArray;
                 return result;
             }
@@ -2071,7 +2069,7 @@ namespace KGySoft.Resources
             else
                 Throw.NotSupportedException(Res.ResourcesMimeTypeNotSupported(mimeType, dataNodeInfo.Line, dataNodeInfo.Column));
 
-            byte[] rawBytes = FromBase64WrappedString(nodeInfo.ValueData ?? String.Empty);
+            byte[] rawBytes = ResXCommon.FromBase64(nodeInfo.ValueData ?? String.Empty, nodeInfo);
             object? result = DeserializeFromCachedRawData(ref rawBytes, ref rawDataType, typeResolver, safeMode, expectedType);
 
             cachedRawData = rawBytes;
@@ -2259,36 +2257,6 @@ namespace KGySoft.Resources
 
                 default:
                     return result;
-            }
-        }
-
-        private byte[] FromBase64WrappedString(string text)
-        {
-            if (text.IndexOfAny(specialChars) == -1)
-                return Convert.FromBase64String(text);
-
-            StringBuilder sb = new StringBuilder(text.Length);
-            for (int i = 0; i < text.Length; i++)
-            {
-                switch (text[i])
-                {
-                    case ' ':
-                    case '\r':
-                    case '\n':
-                        break;
-                    default:
-                        sb.Append(text[i]);
-                        break;
-                }
-            }
-
-            try
-            {
-                return Convert.FromBase64String(sb.ToString());
-            }
-            catch (Exception e) when (!e.IsCritical())
-            {
-                return Throw.SerializationException<byte[]>(Res.ResourcesInvalidBase64String(Name, nodeInfo?.Line ?? 0, nodeInfo?.Column ?? 0), e);
             }
         }
 

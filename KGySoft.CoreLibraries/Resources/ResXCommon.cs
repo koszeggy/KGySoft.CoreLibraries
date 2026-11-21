@@ -18,6 +18,7 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
+using System.Text;
 #if NETFRAMEWORK
 using System.Runtime.Serialization;
 #endif
@@ -127,6 +128,7 @@ namespace KGySoft.Resources
 
         #region Private Fields
 
+        private static readonly char[] specialChars = [' ', '\r', '\n'];
 #if NETFRAMEWORK
         private static IFormatter? soapFormatter;
 #endif
@@ -190,6 +192,37 @@ namespace KGySoft.Resources
             if (valueData.Length > lineLength)
                 valueData = Environment.NewLine + valueData + Environment.NewLine + "    ";
             return valueData;
+        }
+
+        [return: NotNullIfNotNull(nameof(nodeInfo))]
+        internal static byte[]? FromBase64(string text, DataNodeInfo? nodeInfo = null)
+        {
+            try
+            {
+                if (text.IndexOfAny(specialChars) == -1)
+                    return Convert.FromBase64String(text);
+
+                var sb = new StringBuilder(text.Length);
+                for (int i = 0; i < text.Length; i++)
+                {
+                    switch (text[i])
+                    {
+                        case ' ':
+                        case '\r':
+                        case '\n':
+                            break;
+                        default:
+                            sb.Append(text[i]);
+                            break;
+                    }
+                }
+
+                return Convert.FromBase64String(sb.ToString());
+            }
+            catch (Exception e) when (!e.IsCritical())
+            {
+                return nodeInfo != null ? Throw.SerializationException<byte[]>(Res.ResourcesInvalidBase64String(nodeInfo.Name, nodeInfo.Line, nodeInfo.Column), e) : null;
+            }
         }
 
         internal static XmlException CreateXmlException(string message, int line, int pos, Exception? innerException = null)

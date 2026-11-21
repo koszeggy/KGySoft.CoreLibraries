@@ -427,6 +427,50 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
 
             ////////////////////////
 
+            // compiled/resx: byte array
+            resName = "TestBytes";
+            Console.WriteLine(resName);
+            manager.SafeMode = false;
+            manager.ReleaseAllResources();
+            manager.Source = ResourceManagerSources.CompiledOnly;
+            compiled = manager.GetStream(resName, inv)!;
+            Assert.AreNotSame(compiled, manager.GetStream(resName, inv));
+            manager.Source = ResourceManagerSources.ResXOnly;
+            resx = manager.GetStream(resName, inv)!;
+            Assert.AreNotSame(resx, manager.GetStream(resName, inv));
+            AssertItemsEqual(compiled.ToArray(), resx.ToArray());
+
+            // embedded byte arrays are returned in safe mode, too
+            manager.SafeMode = true;
+            manager.ReleaseAllResources();
+            resx = manager.GetStream(resName, inv)!;
+            AssertItemsEqual(compiled.ToArray(), resx.ToArray());
+
+            ////////////////////////
+
+            // compiled framework: null; compiled core: TypeConverterString (special handling); resx: byte[]
+            resName = "TestBytesInvalid";
+            Console.WriteLine(resName);
+            manager.SafeMode = false;
+            manager.ReleaseAllResources();
+            manager.Source = ResourceManagerSources.CompiledOnly;
+            compiled = manager.GetStream(resName, inv)!;
+            Assert.That(compiled, TestedFramework == TargetFramework.NetFramework ? Is.Null : Is.InstanceOf<MemoryStream>());
+            manager.Source = ResourceManagerSources.ResXOnly;
+            resx = manager.GetStream(resName, inv)!;
+            Assert.AreNotSame(resx, manager.GetStream(resName, inv));
+            if (TestedFramework != TargetFramework.NetFramework)
+                AssertItemsEqual(compiled.ToArray(), resx.ToArray());
+
+            // embedded byte arrays are returned in safe mode, too
+            manager.SafeMode = true;
+            manager.ReleaseAllResources();
+            resx = manager.GetStream(resName, inv)!;
+            if (TestedFramework != TargetFramework.NetFramework)
+                AssertItemsEqual(compiled.ToArray(), resx.ToArray());
+
+            ////////////////////////
+
             // compiled/resx: string
             resName = "TestString";
             Console.WriteLine(resName);
@@ -472,7 +516,7 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
 
             //////////////////////////
 
-            // compiled framework: BinaryFormatter; compiled core: TypeConverterArray; resx: file ref/Bitmap
+            // compiled framework: BinaryFormatter; compiled core: StreamCtor; resx: file ref/Bitmap
             resName = "TestImage";
             Console.WriteLine(resName);
             manager.SafeMode = false;
@@ -484,13 +528,35 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
 
             // but when SafeMode is true, a stream is returned
             manager.SafeMode = true;
-            manager.ReleaseAllResources(); // to release the cached string
+            manager.ReleaseAllResources();
             manager.Source = ResourceManagerSources.CompiledOnly;
             Assert.IsNotNull(manager.GetStream(resName, inv));
             manager.Source = ResourceManagerSources.ResXOnly;
             resx = manager.GetStream(resName, inv);
             Assert.IsInstanceOf<StringStream>(resx);
             Assert.AreEqual(manager.GetString(resName, inv), new StreamReader(resx, Encoding.Unicode).ReadToEnd());
+
+            //////////////////////////
+
+            // compiled framework: BinaryFormatter; compiled core/resx: TypeConverterArray
+            resName = "TestImageEmbedded";
+            Console.WriteLine(resName);
+            manager.SafeMode = false;
+            manager.ReleaseAllResources();
+            manager.Source = ResourceManagerSources.CompiledOnly;
+            Assert.Throws<InvalidOperationException>(() => manager.GetStream(resName, inv), Res.ResourcesNonStreamResourceWithType(resName, typeof(Bitmap)));
+            manager.Source = ResourceManagerSources.ResXOnly;
+            AssertThrows<InvalidOperationException>(() => manager.GetStream(resName, inv), Res.ResourcesNonStreamResourceWithType(resName, typeof(Bitmap)));
+
+            // but when SafeMode is true, the raw stream is returned
+            manager.SafeMode = true;
+            manager.ReleaseAllResources();
+            manager.Source = ResourceManagerSources.CompiledOnly;
+            compiled = manager.GetStream(resName, inv)!;
+            manager.Source = ResourceManagerSources.ResXOnly;
+            resx = manager.GetStream(resName, inv)!;
+            if (TestedFramework != TargetFramework.NetFramework)
+                AssertItemsEqual(compiled.ToArray(), resx.ToArray());
         }
 
         [Test]

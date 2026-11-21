@@ -445,6 +445,11 @@ namespace KGySoft.Resources
 
                 case CompiledResourceFormat.TypeConverterString:
                     string stringData = reader.ReadString();
+
+                    // Special handling for byte[], if no assembly alias was specified in the .resx file, so the compiler created a TypeConverterString entry for it
+                    if (type == Reflector.ByteArrayType && (value = ResXCommon.FromBase64(stringData)) != null)
+                        break;
+
                     converter = TypeDescriptor.GetConverter(type);
                     if (!converter.CanConvertFrom(typeof(string)))
                         Throw.InvalidOperationException(Res.ResourcesConvertFromStringNotSupported(name, converter.GetType()));
