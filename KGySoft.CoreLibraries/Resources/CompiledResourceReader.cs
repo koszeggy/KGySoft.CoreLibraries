@@ -282,7 +282,7 @@ namespace KGySoft.Resources
             }
         }
 
-        internal object LoadObject(string name, long pos, ResourceTypeCode typeCode, CompiledResourceFormat format, bool safeMode, Type? expectedType = null)
+        internal object? LoadObject(string name, long pos, ResourceTypeCode typeCode, CompiledResourceFormat format, bool safeMode, Type? expectedType = null)
         {
             Debug.Assert(typeCode > ResourceTypeCode.Null);
             lock (syncRoot)
@@ -395,7 +395,7 @@ namespace KGySoft.Resources
 
         #region Private Methods
 
-        private object DeserializeObject(string name, int typeIndex, bool safeMode, CompiledResourceFormat format, Type? expectedType = null)
+        private object? DeserializeObject(string name, int typeIndex, bool safeMode, CompiledResourceFormat format, Type? expectedType = null)
         {
 #if NET45_OR_GREATER || !NETFRAMEWORK
             Debug.Assert(syncRoot.IsHeldByCurrentThread);
@@ -404,7 +404,7 @@ namespace KGySoft.Resources
             if (safeMode && format == CompiledResourceFormat.BinaryFormatter)
                 Throw.SerializationException(Res.ResourcesBinaryFormatterSafeModeNotSupported(name));
 
-            object value;
+            object? value;
             Type type = ResolveType(typeIndex, safeMode, expectedType);
             switch (format)
             {
@@ -418,7 +418,7 @@ namespace KGySoft.Resources
 
                     // updating the type if it was not specified (only when extensions are enabled)
                     if (type == typeof(UnknownType))
-                        type = types[typeIndex].Type = value.GetType();
+                        type = types[typeIndex].Type = value?.GetType() ?? typeof(object);
 
                     // ensuring that BF reads the whole stream
                     long bytesRead = reader.BaseStream.Position - originalPosition;
@@ -440,7 +440,7 @@ namespace KGySoft.Resources
                         Throw.InvalidOperationException(Res.ResourcesConvertFromByteArrayNotSupported(name, converter.GetType()));
 
                     byte[] data = reader.ReadBytes(length);
-                    value = converter.ConvertFrom(data)!;
+                    value = converter.ConvertFrom(data);
                     break;
 
                 case CompiledResourceFormat.TypeConverterString:
@@ -449,7 +449,7 @@ namespace KGySoft.Resources
                     if (!converter.CanConvertFrom(typeof(string)))
                         Throw.InvalidOperationException(Res.ResourcesConvertFromStringNotSupported(name, converter.GetType()));
 
-                    value = converter.ConvertFromInvariantString(stringData)!;
+                    value = converter.ConvertFromInvariantString(stringData);
                     break;
 
                 case CompiledResourceFormat.StreamConstructor:
@@ -477,7 +477,12 @@ namespace KGySoft.Resources
                     return Throw.BadImageFormatException<object>(Res.ResourcesCompiledStreamInvalid);
             }
 
-            if (value.GetType() != type)
+            if (value == null)
+            {
+                if (!type.CanAcceptValue(null))
+                    Throw.BadImageFormatException(Res.SerializationNonNullResultExpected(type));
+            }
+            else if (value.GetType() != type)
                 Throw.BadImageFormatException(Res.ResourcesTypeMismatch(name, type, value.GetType()));
 
             return value;
@@ -519,7 +524,11 @@ namespace KGySoft.Resources
 #if NET5_0_OR_GREATER
         [SuppressMessage("Security", "CS0618:Type or member is obsolete", Justification = "To provide compatibility format, not executed in safe mode")]
 #endif
-        private object ReadBinaryFormattedObject(string name)
+#if !NET8_0_OR_GREATER
+        [SuppressMessage("ReSharper", "UnusedParameter.Local", Justification = "Target dependent")]
+#endif
+        [SuppressMessage("ReSharper", "ReturnTypeCanBeNotNullable", Justification = "False alarm, the deserialized value can be null by IObjectReference.GetRealObject")]
+        private object? ReadBinaryFormattedObject(string name)
         {
 #if NET45_OR_GREATER || !NETFRAMEWORK
             Debug.Assert(syncRoot.IsHeldByCurrentThread);

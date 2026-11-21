@@ -16,7 +16,9 @@
 #region Usings
 
 #region Used Namespaces
+
 using System;
+using System.Drawing;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -28,13 +30,17 @@ using KGySoft.Reflection;
 using KGySoft.Resources;
 
 using NUnit.Framework;
+
 #endregion
 
 #region Used Aliases
+
 using ResXDataNode = KGySoft.Resources.ResXDataNode;
 #if NET35
 using ResXResourceSet = KGySoft.Resources.ResXResourceSet;
 #endif
+using StringStream = KGySoft.IO.StringStream;
+
 #endregion
 
 #endregion
@@ -48,6 +54,7 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
 
         private const string resXBaseName = "TestResourceResX";
         private const string compiledBaseName = "KGySoft.CoreLibraries.Resources.TestCompiledResource";
+        private const string compiledResXBaseName = "KGySoft.CoreLibraries.Resources.TestResourceResX";
 
         #endregion
 
@@ -295,59 +302,195 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
         [Test]
         public void GetStreamTest()
         {
-            var manager = new HybridResourceManager(compiledBaseName, GetType().Assembly, resXBaseName);
+            var manager = new HybridResourceManager(compiledResXBaseName, GetType().Assembly, resXBaseName);
 
-            // Memory stream can be obtained from both compiled and resx, compiled is an unmanaged memory stream
+            // compiled: Stream; resx: file ref/MemoryStream
             var resName = "TestSound";
+            Console.WriteLine(resName);
             manager.Source = ResourceManagerSources.CompiledOnly;
-            var compiled = manager.GetStream(resName, inv);
+            MemoryStream compiled = manager.GetStream(resName, inv)!;
+            Assert.AreNotSame(compiled, manager.GetStream(resName, inv), "Compiled: streams should not be the same reference");
             manager.Source = ResourceManagerSources.ResXOnly;
-            var resx = manager.GetStream(resName, inv);
-            Assert.IsInstanceOf<MemoryStream>(compiled);
-            Assert.IsInstanceOf<MemoryStream>(resx);
-            AssertAreNotEqual(compiled.GetType(), resx.GetType());
+            MemoryStream resx = manager.GetStream(resName, inv)!;
+            Assert.AreNotSame(resx, manager.GetStream(resName, inv), "ResX: streams should not be the same reference");
+            AssertItemsEqual(compiled.ToArray(), resx.ToArray());
 
-            // Works also for byte[], now MemoryStream is returned for both
-            resName = "TestBinFile";
+            // in safe mode file references are not loaded, but GetStream still returns a stream from the string representation
+            manager.SafeMode = true;
+            manager.ReleaseAllResources();
             manager.Source = ResourceManagerSources.CompiledOnly;
-            compiled = manager.GetStream(resName, inv);
+            compiled = manager.GetStream(resName, inv)!;
             manager.Source = ResourceManagerSources.ResXOnly;
             resx = manager.GetStream(resName, inv);
-            Assert.IsInstanceOf<MemoryStream>(compiled);
-            Assert.IsInstanceOf<MemoryStream>(resx);
-            Assert.AreEqual(compiled.GetType(), resx.GetType());
+            Assert.IsInstanceOf<StringStream>(resx);
 
-            // For a string exception is thrown when SafeMode = false
-            resName = "TestString";
-            Assert.IsFalse(manager.SafeMode);
+            // but once cached, returning the expected stream in safe mode, too
+            manager.SafeMode = false;
+            resx = manager.GetStream(resName, inv)!;
+            manager.SafeMode = true;
+            AssertItemsEqual(resx.ToArray(), manager.GetStream(resName, inv)!.ToArray());
+            Assert.AreNotSame(resx, manager.GetStream(resName, inv), "caching does not mean the same stream instance");
+            AssertItemsEqual(compiled.ToArray(), resx.ToArray());
+
+            ////////////////////////
+
+            // compiled framework: Stream; compiled core/resx: BinaryFormatter/MemoryStream
+            resName = "TestSoundEmbedded";
+            Console.WriteLine(resName);
+            manager.SafeMode = false;
             manager.Source = ResourceManagerSources.CompiledOnly;
-            Assert.Throws<InvalidOperationException>(() => manager.GetStream(resName, inv));
+            compiled = manager.GetStream(resName, inv)!;
+            Assert.AreNotSame(compiled, manager.GetStream(resName, inv), "Compiled: streams should not be the same reference");
+            manager.Source = ResourceManagerSources.ResXOnly;
+            resx = manager.GetStream(resName, inv)!;
+            Assert.AreNotSame(resx, manager.GetStream(resName, inv), "ResX: streams should not be the same reference");
+            AssertItemsEqual(compiled.ToArray(), resx.ToArray());
+
+            // in safe mode non-serialized BinaryFormatter streams are returned directly
+            manager.SafeMode = true;
+            manager.ReleaseAllResources();
+            manager.Source = TestedFramework == TargetFramework.NetFramework ? ResourceManagerSources.ResXOnly : ResourceManagerSources.CompiledOnly;
+            MemoryStream bfStream = manager.GetStream(resName, inv)!;
+            Assert.AreNotEqual(compiled.Length, bfStream.Length);
+            manager.Source = ResourceManagerSources.ResXOnly;
+            Assert.AreEqual(bfStream.Length, manager.GetStream(resName, inv)!.Length);
+
+            // but once cached, returning the expected stream in safe mode, too
+            manager.Source = ResourceManagerSources.CompiledOnly;
+            manager.SafeMode = false;
+            compiled = manager.GetStream(resName, inv)!;
+            manager.SafeMode = true;
+            Assert.AreNotEqual(compiled.Length, bfStream.Length);
+            Assert.AreEqual(compiled.Length, manager.GetStream(resName, inv)!.Length);
+            manager.Source = ResourceManagerSources.ResXOnly;
+            manager.SafeMode = false;
+            resx = manager.GetStream(resName, inv)!;
+            manager.SafeMode = true;
+            Assert.AreNotEqual(resx.Length, bfStream.Length);
+            Assert.AreEqual(resx.Length, manager.GetStream(resName, inv)!.Length); // now the MemoryStream is cached in safe mode, too
+
+            ////////////////////////
+
+            // compiled framework: null; compiled core/resx: special handling (system core would be TypeConverter string)
+            resName = "TestEmbeddedMemoryStreamNonCompatible";
+            Console.WriteLine(resName);
+            manager.SafeMode = false;
+            manager.Source = ResourceManagerSources.CompiledOnly;
+            compiled = manager.GetStream(resName, inv)!;
+            Assert.That(compiled, TestedFramework == TargetFramework.NetFramework ? Is.Null : Is.InstanceOf<MemoryStream>());
+            if (TestedFramework != TargetFramework.NetFramework)
+                Assert.AreNotSame(compiled, manager.GetStream(resName, inv), "Compiled: streams should not be the same reference");
+            manager.Source = ResourceManagerSources.ResXOnly;
+            resx = manager.GetStream(resName, inv)!;
+            Assert.AreNotSame(resx, manager.GetStream(resName, inv), "ResX: streams should not be the same reference");
+
+            // in safe mode embedded streams are always returned even when they are not cached
+            manager.SafeMode = true;
+            manager.ReleaseAllResources();
+#if NETCOREAPP
+            manager.Source = ResourceManagerSources.CompiledOnly;
+            compiled = manager.GetStream(resName, inv)!;
+            Assert.AreEqual(compiled.Length, manager.GetStream(resName, inv)!.Length); // the UnmanagedMemoryStream is not cached
+#endif
+            manager.Source = ResourceManagerSources.ResXOnly;
+            resx = manager.GetStream(resName, inv)!;
+            Assert.AreEqual(resx.Length, manager.GetStream(resName, inv)!.Length); // now it's from the cached value
+
+            ////////////////////////
+
+            // compiled: ByteArray; resx: file ref/ByteArray
+            resName = "TestBinFile";
+            Console.WriteLine(resName);
+            manager.SafeMode = false;
+            manager.ReleaseAllResources();
+            manager.Source = ResourceManagerSources.CompiledOnly;
+            compiled = manager.GetStream(resName, inv)!;
+            Assert.AreNotSame(compiled, manager.GetStream(resName, inv));
+            manager.Source = ResourceManagerSources.ResXOnly;
+            resx = manager.GetStream(resName, inv)!;
+            Assert.AreNotSame(resx, manager.GetStream(resName, inv));
+            AssertItemsEqual(compiled.ToArray(), resx.ToArray());
+
+            // in safe mode file references are not loaded, but GetStream still returns a stream from the string representation
+            manager.SafeMode = true;
+            manager.ReleaseAllResources();
+            resx = manager.GetStream(resName, inv);
+            Assert.IsInstanceOf<StringStream>(resx);
+
+            // but once cached, returning the expected stream in safe mode, too
+            manager.SafeMode = false;
+            resx = manager.GetStream(resName, inv)!;
+            manager.SafeMode = true;
+            AssertItemsEqual(resx.ToArray(), manager.GetStream(resName, inv)!.ToArray());
+            Assert.AreNotSame(resx, manager.GetStream(resName, inv));
+            AssertItemsEqual(compiled.ToArray(), resx.ToArray());
+
+            ////////////////////////
+
+            // compiled/resx: string
+            resName = "TestString";
+            Console.WriteLine(resName);
+            manager.SafeMode = false;
+            manager.ReleaseAllResources();
+            manager.Source = ResourceManagerSources.CompiledOnly;
+            Assert.Throws<InvalidOperationException>(() => manager.GetStream(resName, inv), Res.ResourcesNonStreamResourceWithType(resName, Reflector.StringType));
+            manager.Source = ResourceManagerSources.ResXOnly;
+            AssertThrows<InvalidOperationException>(() => manager.GetStream(resName, inv), Res.ResourcesNonStreamResourceWithType(resName, Reflector.StringType));
+
+            // but when SafeMode is true, a stream is returned
+            manager.SafeMode = true;
+            manager.Source = ResourceManagerSources.CompiledOnly;
+            compiled = manager.GetStream(resName, inv)!;
+            Assert.AreEqual(manager.GetString(resName, inv), new StreamReader(compiled, Encoding.UTF8).ReadToEnd());
+            manager.Source = ResourceManagerSources.ResXOnly;
+            resx = manager.GetStream(resName, inv);
+            Assert.IsInstanceOf<StringStream>(resx);
+            Assert.AreEqual(manager.GetString(resName, inv), new StreamReader(resx, Encoding.Unicode).ReadToEnd());
+
+            ////////////////////////
+
+            // compiled: string; resx: file ref/string
+            resName = "TestTextFile";
+            Console.WriteLine(resName);
+            manager.SafeMode = false;
+            manager.ReleaseAllResources();
+            manager.Source = ResourceManagerSources.CompiledOnly;
+            Assert.Throws<InvalidOperationException>(() => manager.GetStream(resName, inv), Res.ResourcesNonStreamResourceWithType(resName, Reflector.StringType));
             manager.Source = ResourceManagerSources.ResXOnly;
             AssertThrows<InvalidOperationException>(() => manager.GetStream(resName, inv), Res.ResourcesNonStreamResourceWithType(resName, Reflector.StringType));
 
             // but when SafeMode is true, a string stream is returned
             manager.SafeMode = true;
+            manager.ReleaseAllResources(); // to release the cached string
             manager.Source = ResourceManagerSources.CompiledOnly;
-            compiled = manager.GetStream(resName, inv);
-            Assert.IsInstanceOf<MemoryStream>(compiled);
-            Assert.AreEqual(manager.GetString(resName, inv), new StreamReader(compiled, Encoding.Unicode).ReadToEnd());
+            compiled = manager.GetStream(resName, inv)!;
+            Assert.AreEqual(manager.GetString(resName, inv), new StreamReader(compiled, Encoding.UTF8).ReadToEnd());
             manager.Source = ResourceManagerSources.ResXOnly;
             resx = manager.GetStream(resName, inv);
-            Assert.IsInstanceOf<MemoryStream>(resx);
+            Assert.IsInstanceOf<StringStream>(resx);
             Assert.AreEqual(manager.GetString(resName, inv), new StreamReader(resx, Encoding.Unicode).ReadToEnd());
 
-#if !(NETCOREAPP2_0 || NETCOREAPP2_1) // .NET Core 2.x: Type "System.Drawing.Bitmap" does not have a special constructor to deserialize it as ISerializable.
-            // even for non-string resources
+            //////////////////////////
+
+            // compiled framework: BinaryFormatter; compiled core: TypeConverterArray; resx: file ref/Bitmap
             resName = "TestImage";
+            Console.WriteLine(resName);
+            manager.SafeMode = false;
+            manager.ReleaseAllResources();
             manager.Source = ResourceManagerSources.CompiledOnly;
-            compiled = manager.GetStream(resName, inv);
-            Assert.IsInstanceOf<MemoryStream>(compiled);
-            Assert.AreEqual(manager.GetString(resName, inv), new StreamReader(compiled, Encoding.Unicode).ReadToEnd());
+            Assert.Throws<InvalidOperationException>(() => manager.GetStream(resName, inv), Res.ResourcesNonStreamResourceWithType(resName, typeof(Bitmap)));
+            manager.Source = ResourceManagerSources.ResXOnly;
+            AssertThrows<InvalidOperationException>(() => manager.GetStream(resName, inv), Res.ResourcesNonStreamResourceWithType(resName, typeof(Bitmap)));
+
+            // but when SafeMode is true, a stream is returned
+            manager.SafeMode = true;
+            manager.ReleaseAllResources(); // to release the cached string
+            manager.Source = ResourceManagerSources.CompiledOnly;
+            Assert.IsNotNull(manager.GetStream(resName, inv));
             manager.Source = ResourceManagerSources.ResXOnly;
             resx = manager.GetStream(resName, inv);
-            Assert.IsInstanceOf<MemoryStream>(resx);
-            Assert.AreEqual(manager.GetString(resName, inv), new StreamReader(resx, Encoding.Unicode).ReadToEnd()); 
-#endif
+            Assert.IsInstanceOf<StringStream>(resx);
+            Assert.AreEqual(manager.GetString(resName, inv), new StreamReader(resx, Encoding.Unicode).ReadToEnd());
         }
 
         [Test]

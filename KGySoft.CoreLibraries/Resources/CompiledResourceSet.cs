@@ -89,7 +89,7 @@ namespace KGySoft.Resources
                         ?? (currentNode ??= (CompiledResourceItem)owner.GetValueInternal(current.Key, ignoreCase: false, isString: false, asSafe: true, cloneValue: false)!);
 
                     // This is where an actual deserialization may occur, if safeMode is false. It can even be toggled during the enumeration.
-                    return new DictionaryEntry(current.Key, value.GetValueInternal(false, owner.safeMode, owner.cloneValues));
+                    return new DictionaryEntry(current.Key, owner.safeMode ? value : value.GetValueInternal(false, owner.cloneValues));
                 }
             }
 
@@ -355,7 +355,9 @@ namespace KGySoft.Resources
             }
 
             Debug.Assert(resEntry.Value != null);
-            return resEntry.Value!.GetValueInternal(isString, asSafe, cloneValue);
+            return asSafe
+                ? isString ? resEntry.Value!.GetStringSafe() : resEntry.Value
+                : resEntry.Value!.GetValueInternal(isString, cloneValue);
         }
 
         #endregion

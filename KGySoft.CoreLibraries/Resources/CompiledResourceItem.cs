@@ -39,7 +39,7 @@ namespace KGySoft.Resources
     /// classes when their <see cref="HybridResourceManager.SafeMode"/> property is <see langword="true"/>, and the resource was found in a compiled resource set.</para>
     /// <para>The purpose of this class is to safely examine the type of a resource item before actually deserializing it.</para>
     /// </remarks>
-    [DebuggerDisplay("{Name,nq} ({GetAvailableTypeName(),nq})")]
+    [DebuggerDisplay("{Name,nq} ({ToString(),nq})")]
     public sealed class CompiledResourceItem
     {
         #region Fields
@@ -209,9 +209,31 @@ namespace KGySoft.Resources
 
         #region Internal Methods
 
-        internal object? GetValueInternal(bool isString, bool asSafe, bool cloneValue) => asSafe
-            ? GetValueSafe(isString)
-            : DoGetValue(isString, cloneValue, false);
+        /// <summary>
+        /// Called from <see cref="CompiledResourceSet"/> when <see cref="CompiledResourceSet.SafeMode"/> is <see langword="false"/>.
+        /// </summary>
+        internal object? GetValueInternal(bool isString, bool cloneValue) => DoGetValue(isString, cloneValue, false);
+
+        /// <summary>
+        /// Called from <see cref="CompiledResourceSet"/> when <see cref="CompiledResourceSet.SafeMode"/> is <see langword="true"/>.
+        /// </summary>
+        internal object? GetStringSafe()
+        {
+            if (typeCode == ResourceTypeCode.Null)
+                return null;
+
+            // returning a string for any type below
+            object? result = cachedValue;
+            if (result is not null)
+                return result.ToStringInternal(CultureInfo.InvariantCulture);
+
+            // actual non-loaded string: loading and always caching the string value
+            if (typeCode == ResourceTypeCode.String)
+                return cachedValue ??= (string)reader!.LoadObject(Name, dataPosition, typeCode, format, false)!;
+
+            // non-loaded non-string resource in safe mode: returning the type name as string
+            return GetAvailableTypeName();
+        }
 
         /// <summary>
         /// Trying to get the value as a memory stream. In safe mode returns null only if the resource is actually null.
@@ -238,6 +260,7 @@ namespace KGySoft.Resources
             if (typeCode == ResourceTypeCode.Null)
                 return null;
 
+            // byte array or anything else in safe mode: returning the underlying stream
             if (typeCode == ResourceTypeCode.ByteArray || safeMode)
                 return GetRawData().AsMemoryStream();
 
@@ -248,32 +271,6 @@ namespace KGySoft.Resources
         #endregion
 
         #region Private Methods
-
-        private bool NeedsCloning() => typeCode > ResourceTypeCode.TimeSpan; // > ResourceTypeCode.LastPrimitive;
-#warning adjust NeedsCloning
-        //&& (cachedValue == null || cachedValue.GetType().IsManaged and is not delegate/type/string/etc); // TODO: see IsDeepCloned
-
-        private object? GetValueSafe(bool isString)
-        {
-            // getting as non-string safely: never cloning, because a compiled resource data node is not mutable (apart from the lazy deserialization)
-            if (!isString)
-                return this;
-
-            if (typeCode == ResourceTypeCode.Null)
-                return null;
-
-            // returning a string for any type below
-            object? result = cachedValue;
-            if (result is not null)
-                return result.ToStringInternal(CultureInfo.InvariantCulture);
-
-            // actual non-loaded string: loading and always caching the string value
-            if (typeCode == ResourceTypeCode.String)
-                return cachedValue ??= (string)reader!.LoadObject(Name, dataPosition, typeCode, format, false);
-
-            // non-loaded non-string resource in safe mode: returning the type name as string
-            return GetAvailableTypeName();
-        }
 
         private object? DoGetValue(bool isString, bool cloneValue, bool safeMode, Type? expectedType = null)
         {
@@ -294,13 +291,15 @@ namespace KGySoft.Resources
             if (cachedValue is MemoryStream ms)
                 return new MemoryStream(ms.TryGetInternalBuffer() ?? ms.ToArray(), false);
 
-            bool? needsCloning = null;
-            bool toLoad = cachedValue == null || cloneValue && (needsCloning = NeedsCloning()).Value;
+            bool? toCache = null;
+            bool toLoad = cachedValue == null || cloneValue && (toCache = typeCode <= ResourceTypeCode.TimeSpan).Value;
             if (!toLoad)
                 return cachedValue;
 
-            object result = reader!.LoadObject(Name, dataPosition, typeCode, format, safeMode, expectedType);
-            if (cachedValue == null && (!cloneValue || !needsCloning.GetValueOrDefault(NeedsCloning())))
+            object? result = reader!.LoadObject(Name, dataPosition, typeCode, format, safeMode, expectedType);
+            if (result != null && cachedValue == null && (!cloneValue
+                || typeCode >= ResourceTypeCode.UserType && result is MemoryStream // caching memory stream if it was a deserialized custom type (e.g. by BinaryFormatter)
+                || toCache.GetValueOrDefault(typeCode <= ResourceTypeCode.TimeSpan || result.GetType().CanOmitCloning())))
                 cachedValue ??= result;
             return result;
         }

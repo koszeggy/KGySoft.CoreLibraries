@@ -91,8 +91,10 @@ namespace KGySoft.CoreLibraries
 
         protected enum TargetFramework
         {
+            NetFramework,
             NetStandard20,
             NetStandard21,
+            NetCore,
             Other
         }
 
@@ -106,7 +108,11 @@ namespace KGySoft.CoreLibraries
                 ? an.Version == new Version(2, 0, 0, 0) ? TargetFramework.NetStandard20
                     : an.Version == new Version(2, 1, 0, 0) ? TargetFramework.NetStandard21
                     : TargetFramework.Other
-                : TargetFramework.Other;
+                : TargetFramework.NetCore;
+#elif NETCOREAPP
+            TargetFramework.NetCore;
+#elif NETFRAMEWORK
+            TargetFramework.NetFramework;
 #else
             TargetFramework.Other;
 #endif

@@ -1430,7 +1430,7 @@ String</value>
 
   <!-- A non-compatible way to embed a MemoryStream. In .NET Framework the compiled resource will be null; in .NET Core getting the resource by RuntimeResourceSet fails due to the lack of an applicable TypeConverter. KGySoft resource sets handle it though. -->
   <data name="TestEmbeddedMemoryStreamNonCompatible" type="System.IO.MemoryStream" mimetype="application/x-microsoft.net.object.bytearray.base64">
-    <value>VGVzdCBGaWxlIEludmFyaWFudA==</value>
+    <value>VGVzdCBNZW1vcnlTdHJlYW0=</value>
   </data>
 
   <assembly alias="System.Drawing" name="System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a" />
