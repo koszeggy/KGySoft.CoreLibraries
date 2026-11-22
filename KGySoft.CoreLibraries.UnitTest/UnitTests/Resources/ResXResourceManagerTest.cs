@@ -254,9 +254,9 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
             Assert.AreNotSame(manager.GetStream(resName, inv), manager.GetStream(resName, inv));
             Assert.AreSame(manager.GetStream(resName, inv).InternalGetBuffer(), manager.GetStream(resName, inv).InternalGetBuffer());
 
-            // even if CloneValues is false and GetObject returns always the same instance, GetStream gets different streams for the same buffer
+            // even if CloneValues is false, and GetObject and GetStream return different streams for the same buffer
             manager.CloneValues = false;
-            Assert.AreSame(manager.GetObject(resName, inv), manager.GetObject(resName, inv));
+            Assert.AreNotSame(manager.GetObject(resName, inv), manager.GetObject(resName, inv));
             Assert.AreNotSame(manager.GetStream(resName, inv), manager.GetStream(resName, inv));
             Assert.AreSame(manager.GetStream(resName, inv).InternalGetBuffer(), manager.GetStream(resName, inv).InternalGetBuffer());
 
@@ -417,7 +417,7 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
             check = manager.GetObject("TestSound");
             Assert.IsInstanceOf<MemoryStream>(check);
             reference = refManager.GetObject("TestSound");
-            AssertItemsEqual(((MemoryStream)reference).ToArray(), ((MemoryStream)check).ToArray());
+            AssertItemsEqual(((Stream)reference)!.ToArray(), ((MemoryStream)check)!.ToArray());
 
             // point embedded by type converter // System manager .NET Core 2.x: System.NotSupportedException : Cannot read resources that depend on serialization.
             Console.WriteLine("TestPoint");

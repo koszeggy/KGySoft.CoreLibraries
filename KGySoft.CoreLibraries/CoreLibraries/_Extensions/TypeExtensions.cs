@@ -1063,8 +1063,11 @@ namespace KGySoft.CoreLibraries
         /// Otherwise, AssemblyResolver.IdentityMatches could be used as a fallback.
         /// Checks AssemblyQualifiedName, pure FullName for core types and considers possible forwarded identity.
         /// </summary>
-        internal static bool MatchesName(this Type type, string name)
+        internal static bool MatchesName(this Type type, string? name)
         {
+            if (name == null)
+                return false;
+
             if (matchesNameCache == null)
             {
                 Interlocked.CompareExchange(ref matchesNameCache,

@@ -29,9 +29,7 @@ using System.Text;
 using System.Windows.Forms; 
 #endif
 
-#if !NETFRAMEWORK && WINDOWS
 using KGySoft.Reflection;
-#endif
 using KGySoft.Resources;
 
 using NUnit.Framework;
@@ -78,31 +76,15 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
 
         #region Static Methods
 
-#if !NETFRAMEWORK
         private static void RemoveUnsupportedItems(ResXResourceSet rs)
         {
-            string[] unsupported =
-#if !WINDOWS
-        		{ "System.Drawing", "System.Windows.Forms" }; 
-#else // .NET Core 3.0 and above: Drawing and WinForms types are supported, only binary serialized types are removed
-                Reflector.EmptyArray<string>();
-#endif
+            string[] unsupportedNames = TestedFramework == TargetFramework.NetFramework
+                ? Reflector.EmptyArray<string>()
+                : ["TestObjectEmbedded"];
 
-            bool origMode = rs.SafeMode;
-            rs.SafeMode = true;
-            foreach (var item in rs.GetEnumerator().ToEnumerable<string, ResXDataNode>().ToList())
-            {
-                if (item.Value.AssemblyQualifiedName?.ContainsAny(unsupported) == true
-                    || item.Value.FileRef?.TypeName.ContainsAny(unsupported) == true
-                    || item.Value.MimeType == ResXCommon.BinSerializedObjectMimeType)
-                {
-                    rs.RemoveObject(item.Key);
-                }
-            }
-
-            rs.SafeMode = origMode;
+            foreach (string name in unsupportedNames)
+                rs.RemoveObject(name);
         }
-#endif 
 
         #endregion
 
@@ -250,10 +232,8 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
 
 
             // save and reload
-            StringBuilder sb = new StringBuilder();
-#if !NETFRAMEWORK
+            var sb = new StringBuilder();
             RemoveUnsupportedItems(rs);
-#endif
             rs.Save(new StringWriter(sb));
             var rsReloaded = new ResXResourceSet(new StringReader(sb.ToString()), Path.GetDirectoryName(path));
             AssertItemsEqual(rs, rsReloaded);
@@ -337,29 +317,25 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
         {
             var rs = new ResXResourceSet();
             rs.SetObject("x", new NonSerializableClass { Prop = 1 });
-            StringBuilder sb;
-            ResXResourceSet rsCheck;
 
-#if !NET8_0_OR_GREATER
+            // non-compatible format
+            StringBuilder sb = new();
+            rs.Save(new StringWriter(sb), false);
+            ResXResourceSet rsCheck = new(new StringReader(sb.ToString()));
+
+            rsCheck.SafeMode = true;
+            AssertThrows<SerializationException>(() => ((ResXDataNode)rsCheck.GetObject("x"))!.GetValueSafe(), Res.SerializationUnexpectedTypeSafe(typeof(NonSerializableClass).AssemblyQualifiedName!));
+
+            rsCheck.SafeMode = false;
+            Assert.AreEqual(rs.GetObject("x"), rsCheck.GetObject("x"));
+
             // compatible format
             sb = new StringBuilder();
             rs.Save(new StringWriter(sb), true);
             rsCheck = new ResXResourceSet(new StringReader(sb.ToString()));
 
             rsCheck.SafeMode = true;
-            AssertThrows<SerializationException>(() => ((ResXDataNode)rsCheck.GetObject("x"))!.GetValueSafe(), "In safe mode it is not allowed to deserialize resource \"x\" because it was serialized by BinaryFormatter.");
-
-            rsCheck.SafeMode = false;
-            Assert.AreEqual(rs.GetObject("x"), rsCheck.GetObject("x"));
-#endif
-
-            // non-compatible format
-            sb = new StringBuilder();
-            rs.Save(new StringWriter(sb), false);
-            rsCheck = new ResXResourceSet(new StringReader(sb.ToString()));
-
-            rsCheck.SafeMode = true;
-            AssertThrows<SerializationException>(() => ((ResXDataNode)rsCheck.GetObject("x"))!.GetValueSafe(), "Unexpected type name in safe mode: KGySoft.CoreLibraries.UnitTests.Resources.ResXResourceSetTest+NonSerializableClass");
+            AssertThrows<SerializationException>(() => ((ResXDataNode)rsCheck.GetObject("x"))!.GetValueSafe(), Res.ResourcesBinaryFormatterSafeModeNotSupported("x"));
 
             rsCheck.SafeMode = false;
             Assert.AreEqual(rs.GetObject("x"), rsCheck.GetObject("x"));
@@ -445,9 +421,13 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
             Assert.AreSame(rs.GetObject(key), rs.GetObject(key));
             Assert.AreSame(rs.GetString(key), rs.GetString(key));
 
-            // just like value types
-            key = "TestColorData";
+            // just like Point (unmanaged type)
+            key = "TestPoint";
             Assert.AreSame(rs.GetObject(key), rs.GetObject(key));
+
+            // but unlike Color types (managed value type, contains a reference field)
+            key = "TestColorData";
+            Assert.AreNotSame(rs.GetObject(key), rs.GetObject(key));
         }
 
         #endregion

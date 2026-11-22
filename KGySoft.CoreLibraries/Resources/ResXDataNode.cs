@@ -1218,7 +1218,7 @@ namespace KGySoft.Resources
                 return fileRef.ToString();
             if (cachedValue is object value)
                 return value.ToStringInternal(CultureInfo.InvariantCulture) ?? String.Empty;
-            if (nodeInfo is DataNodeInfo { MimeType: null } info)
+            if (nodeInfo is DataNodeInfo { MimeType: null } info && !typeof(byte[]).MatchesName(info.TypeName))
                 return info.ValueData ?? String.Empty;
             if (TypeName is string typeName)
                 return typeName;
@@ -1464,7 +1464,6 @@ namespace KGySoft.Resources
                     else
                         instance = nodeInfo == null ? cachedValue : NodeInfoToObject(null, safeMode, null);
 
-                    instance ??= ResXNullRef.Value;
                     if (NotCloned)
                         cachedValue = instance;
                 }
@@ -1484,6 +1483,7 @@ namespace KGySoft.Resources
         private void InitFromWinForms(object other)
         {
             cachedValue = Accessors.ResXDataNode_GetValue(other);
+            NotCloned = cachedValue?.GetType().CanOmitCloning() == true;
             comment = Accessors.ResXDataNode_GetComment(other);
             object? fileRefWinForms = Accessors.ResXDataNode_GetFileRef(other);
             if (fileRefWinForms != null)
@@ -1715,7 +1715,7 @@ namespace KGySoft.Resources
             }
 
             // 4.) null
-            if (instance == ResXNullRef.Value)
+            if (instance is ResXNullRef)
             {
                 info.ValueData = null;
                 info.TypeName = ResXCommon.GetAssemblyQualifiedName(typeof(ResXNullRef), typeNameConverter, compatibleFormat);
@@ -1860,8 +1860,7 @@ namespace KGySoft.Resources
         [RequiresUnreferencedCode("fileRef.GetValue, NodeInfoToObject")]
         private object? DoGetValue(ITypeResolutionService? typeResolver, string? basePath, bool cleanupRawData, bool safeMode, bool? cloneValue, Type? expectedType = null)
         {
-            if (cachedValue == ResXNullRef.Value)
-                return null;
+            object? result = null;
 
             // Returning the cached instance if the type does not need cloning, or when the call is from this class' GetValue[Safe],
             // and the resource was created by the user (instead of by parsing a .resx file).
@@ -1869,71 +1868,77 @@ namespace KGySoft.Resources
             if (cachedValue is object obj)
             {
                 // here we can even return a non-cloned MemoryStream if that was a user resource, and the call if from the public GetValue[Safe] methods
-                if (notCloned || cloneValue == null && UserResource)
-                    return obj;
-
+                if (notCloned || cloneValue == null && UserResource || obj is ResXNullRef)
+                    result = obj;
                 // if cloning is explicitly disabled (in a resource set/manager), we return the cached non-MS instance
-                if (cloneValue == false && obj is not MemoryStream)
-                    return obj;
-
-                // Here cloning is needed, and we have a cached instance that we cannot return: if we don't have a nodeInfo, trying to generate the byte[] cache from the cached instance
-                if (cachedRawData == null && nodeInfo == null && fileRef == null)
-                    EnsureCachedRawData();
-
-                // Failed to create the raw data, so we cannot create a clone. As a fallback, returning the cached instance, because it is not expected from GetValue
-                // to serialize the resource. Such an error will still be propagated when attempting to save the resource.
-                if (cachedRawData == null && nodeInfo == null)
-                    return cachedValue;
-            }
-
-            object? result;
-            if (cachedRawData != null)
-            {
-                BitFields rawDataType = RawDataType;
-                result = DeserializeFromCachedRawData(ref cachedRawData, ref rawDataType, typeResolver, safeMode, expectedType);
-                RawDataType = rawDataType; // it may change if we had e.g. a BinaryFormatter stream containing a MemoryStream
-            }
-            else if (fileRef != null)
-            {
-                if (safeMode)
-                    Throw.NotSupportedException(Res.ResourcesFileRefFileNotSupportedSafeMode(Name));
-
-                // fileRef.TypeName is always an AQN, so there is no need to play with the alias name.
-                Type? objectType = ResolveType(fileRef.TypeName, typeResolver, safeMode, expectedType);
-                if (objectType is null)
+                else if (cloneValue == false && obj is not MemoryStream)
+                    result = obj;
+                else
                 {
-                    return Throw.TypeLoadException<object>(nodeInfo == null
-                        ? safeMode
-                            ? Res.ResourcesTypeLoadExceptionSafe(fileRef.TypeName)
-                            : Res.ResourcesTypeLoadException(fileRef.TypeName)
-                        : safeMode
-                            ? Res.ResourcesTypeLoadExceptionSafeAt(fileRef.TypeName, nodeInfo.Line, nodeInfo.Column)
-                            : Res.ResourcesTypeLoadExceptionAt(fileRef.TypeName, nodeInfo.Line, nodeInfo.Column));
+                    // Here cloning is needed, and we have a cached instance that we cannot return: if we don't have a nodeInfo, trying to generate the byte[] cache from the cached instance
+                    if (cachedRawData == null && nodeInfo == null && fileRef == null)
+                        EnsureCachedRawData();
+
+                    // Failed to create the raw data, so we cannot create a clone. As a fallback, returning the cached instance, because it is not expected from GetValue
+                    // to serialize the resource. Such an error will still be propagated when attempting to save the resource.
+                    if (cachedRawData == null && nodeInfo == null)
+                        result = obj;
+                }
+            }
+
+            if (result == null)
+            {
+                if (cachedRawData != null)
+                {
+                    BitFields rawDataType = RawDataType;
+                    result = DeserializeFromCachedRawData(ref cachedRawData, ref rawDataType, typeResolver, safeMode, expectedType);
+                    RawDataType = rawDataType; // it may change if we had e.g. a BinaryFormatter stream containing a MemoryStream
+                }
+                else if (fileRef != null)
+                {
+                    if (safeMode)
+                        Throw.NotSupportedException(Res.ResourcesFileRefFileNotSupportedSafeMode(Name));
+
+                    // fileRef.TypeName is always an AQN, so there is no need to play with the alias name.
+                    Type? objectType = ResolveType(fileRef.TypeName, typeResolver, safeMode, expectedType);
+                    if (objectType is null)
+                    {
+                        return Throw.TypeLoadException<object>(nodeInfo == null
+                            ? safeMode
+                                ? Res.ResourcesTypeLoadExceptionSafe(fileRef.TypeName)
+                                : Res.ResourcesTypeLoadException(fileRef.TypeName)
+                            : safeMode
+                                ? Res.ResourcesTypeLoadExceptionSafeAt(fileRef.TypeName, nodeInfo.Line, nodeInfo.Column)
+                                : Res.ResourcesTypeLoadExceptionAt(fileRef.TypeName, nodeInfo.Line, nodeInfo.Column));
+                    }
+
+                    result = fileRef.GetValue(objectType, basePath ?? fileRefBasePath, out cachedRawData);
+                    RawDataType = result switch
+                    {
+                        byte[] => BitFields.ByteArray,
+                        MemoryStream => BitFields.MemoryStream,
+                        string => BitFields.None,
+                        _ => BitFields.StreamCtor
+                    };
+                }
+                else
+                {
+                    // it's embedded, we deserialize it
+                    Debug.Assert(nodeInfo != null);
+                    result = NodeInfoToObject(typeResolver, safeMode, expectedType);
                 }
 
-                result = fileRef.GetValue(objectType, basePath ?? fileRefBasePath, out cachedRawData);
-                RawDataType = result switch
+                // caching when allowed or forced, and the result is not a memory stream
+                if (cachedValue == null && result is not MemoryStream)
                 {
-                    byte[] => BitFields.ByteArray,
-                    MemoryStream => BitFields.MemoryStream,
-                    string => BitFields.None,
-                    _ => BitFields.StreamCtor
-                };
-            }
-            else
-            {
-                // it's embedded, we deserialize it
-                Debug.Assert(nodeInfo != null);
-                result = NodeInfoToObject(typeResolver, safeMode, expectedType);
-            }
-
-            // caching when allowed or forced, and the result is not a memory stream
-            notCloned |= result?.GetType().CanOmitCloning() == true;
-            if (cachedValue == null && (notCloned || cloneValue == false && result is not MemoryStream))
-            {
-                cachedValue = result;
-                if (notCloned)
-                    NotCloned = true;
+                    notCloned |= result.GetType().CanOmitCloning();
+                    if (notCloned || cloneValue == false)
+                    {
+                        cachedValue = result;
+                        if (notCloned)
+                            NotCloned = true;
+                    }
+                }
             }
 
             // cleaning up only if the type does not need cloning, or when we have the raw data bytes cache
@@ -1959,7 +1964,7 @@ namespace KGySoft.Resources
                 AqnValid = true;
             }
 
-            return result;
+            return result is ResXNullRef ? null : result;
         }
 
         private void EnsureCachedRawData()
@@ -2031,7 +2036,7 @@ namespace KGySoft.Resources
 
         [RequiresDynamicCode("NodeInfoToObjectByMime")]
         [RequiresUnreferencedCode("ResolveType, TypeConverter.GetConverter, NodeInfoToObjectByMime, StringExtensions.Parse")]
-        private object? NodeInfoToObject(ITypeResolutionService? typeResolver, bool safeMode, Type? expectedType)
+        private object NodeInfoToObject(ITypeResolutionService? typeResolver, bool safeMode, Type? expectedType)
         {
             Debug.Assert(nodeInfo != null);
             DataNodeInfo dataNodeInfo = nodeInfo!;
@@ -2044,7 +2049,7 @@ namespace KGySoft.Resources
 
             // default embedded string
             if (dataNodeInfo is { TypeName: null, MimeType: null })
-                return valueData;
+                return valueData ?? String.Empty;
 
             // from MIME type
             if (!String.IsNullOrEmpty(dataNodeInfo.MimeType))
@@ -2122,8 +2127,7 @@ namespace KGySoft.Resources
             {
                 string message = Res.ResourcesConvertFromStringNotSupportedAt(typeName, dataNodeInfo.Line, dataNodeInfo.Column, e.Message);
                 XmlException xml = ResXCommon.CreateXmlException(message, dataNodeInfo.Line, dataNodeInfo.Column, e);
-                Throw.NotSupportedException(message, xml);
-                return default;
+                return Throw.NotSupportedException<object>(message, xml);
             }
             catch (Exception e) when (valueData == null && (e is ArgumentNullException || e is NullReferenceException))
             {
@@ -2132,7 +2136,7 @@ namespace KGySoft.Resources
             }
         }
 
-        private object? NodeInfoToObjectByMime(ITypeResolutionService? typeResolver, bool safeMode, Type? expectedType)
+        private object NodeInfoToObjectByMime(ITypeResolutionService? typeResolver, bool safeMode, Type? expectedType)
         {
             Debug.Assert(nodeInfo != null);
             DataNodeInfo dataNodeInfo = nodeInfo!;
@@ -2172,21 +2176,21 @@ namespace KGySoft.Resources
                 Throw.NotSupportedException(Res.ResourcesMimeTypeNotSupported(mimeType, dataNodeInfo.Line, dataNodeInfo.Column));
 
             byte[] rawBytes = ResXCommon.FromBase64(nodeInfo.ValueData ?? String.Empty, nodeInfo);
-            object? result = DeserializeFromCachedRawData(ref rawBytes, ref rawDataType, typeResolver, safeMode, expectedType);
+            object result = DeserializeFromCachedRawData(ref rawBytes, ref rawDataType, typeResolver, safeMode, expectedType);
 
             cachedRawData = rawBytes;
             RawDataType = rawDataType;
             return result;
         }
 
-        private object? DeserializeFromCachedRawData(ref byte[] buf, ref BitFields bufType, ITypeResolutionService? typeResolver, bool safeMode, Type? expectedType = null)
+        private object DeserializeFromCachedRawData(ref byte[] buf, ref BitFields bufType, ITypeResolutionService? typeResolver, bool safeMode, Type? expectedType = null)
         {
             #region Local Methods
 
 #if NET5_0_OR_GREATER
             [SuppressMessage("Security", "CS0618:Type or member is obsolete", Justification = "To provide compatibility format, not executed in safe mode")]
 #endif
-            object? DeserializeByBinaryFormatter(byte[] buf)
+            object DeserializeByBinaryFormatter(byte[] buf)
             {
                 using var surrogate = new CustomSerializerSurrogateSelector { IgnoreNonExistingFields = true };
                 var binaryFormatter = new BinaryFormatter
@@ -2198,14 +2202,15 @@ namespace KGySoft.Resources
                 };
 
                 if (buf.Length == 0)
-                    return null;
+                    return ResXNullRef.Value;
 
                 using var ms = new MemoryStream(buf);
 #if NET8_0_OR_GREATER
                 try
 #endif
                 {
-                    return binaryFormatter.Deserialize(ms);
+                    // ReSharper disable once NullCoalescingConditionIsAlwaysNotNullAccordingToAPIContract - it CAN be null, e.g. by IObjectReference.GetRealObject
+                    return binaryFormatter.Deserialize(ms) ?? ResXNullRef.Value;
                 }
 #if NET9_0_OR_GREATER
                 catch (PlatformNotSupportedException e)
@@ -2222,11 +2227,11 @@ namespace KGySoft.Resources
             }
 
             [RequiresUnreferencedCode("TypeDescriptor.GetConverter")]
-            object? DeserializeFromByteArray(byte[] buf, ref BitFields bufType)
+            object DeserializeFromByteArray(byte[] buf, ref BitFields bufType)
             {
                 // TODO: prevent repeatedly resolving the type name (at least when typeResolver is null, but maybe always - assuming consistent resolver result). The message can be different once the type is cached: in the caller it's ResourcesTypeMismatch, in ResolveType SerializationUnexpectedResult.
                 var dataNodeInfo = nodeInfo!;
-                string typeName = AssemblyQualifiedName!;
+                string typeName = fileRef?.TypeName ?? AssemblyQualifiedName!;
                 Type? type = ResolveType(typeName, typeResolver, safeMode, expectedType);
                 if (type == null)
                 {
@@ -2259,7 +2264,7 @@ namespace KGySoft.Resources
 
                             result = byteArrayConverter.ConvertFrom(buf);
                             bufType = BitFields.TypeConverterArray;
-                            return result;
+                            return result ?? ResXNullRef.Value;
                         }
 
                         Debug.Assert(strategy == BitFields.StreamCtor);
@@ -2286,7 +2291,7 @@ namespace KGySoft.Resources
 
             [RequiresDynamicCode(BinarySerializer.RequiresDynamicCodeMessage)]
             [RequiresUnreferencedCode(BinarySerializer.RequiresUnreferencedCodeMessage)]
-            object? DeserializeByBinarySerializationFormatter(byte[] buf)
+            object DeserializeByBinarySerializationFormatter(byte[] buf)
             {
                 var options = safeMode ? BinarySerializationOptions.SafeMode : BinarySerializationOptions.None;
                 if (safeMode && expectedType is not null)
@@ -2309,20 +2314,18 @@ namespace KGySoft.Resources
                     serializer.Binder = binder;
                 }
 
-                object? result = null;
-                return buf.Length <= 0 ? result : serializer.Deserialize(buf);
+                return (buf.Length == 0 ? null : serializer.Deserialize(buf)) ?? ResXNullRef.Value;
             }
 
 
 #if NETFRAMEWORK
-            static object? DeserializeBySoapFormatter(byte[] buf)
+            static object DeserializeBySoapFormatter(byte[] buf)
             {
-                if (buf.Length <= 0)
-                    return null;
-
+                if (buf.Length == 0)
+                    return ResXNullRef.Value;
                 Debug.Assert(ResXCommon.GetSoapFormatter() != null);
                 using var ms = new MemoryStream(buf);
-                return ResXCommon.GetSoapFormatter()!.Deserialize(ms);
+                return ResXCommon.GetSoapFormatter()!.Deserialize(ms) ?? ResXNullRef.Value;
             }
 #endif
 
