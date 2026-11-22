@@ -802,23 +802,18 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
                 Source = ResourceManagerSources.CompiledAndResX,
             };
 
-            const string memoryStreamCompatible = "TestSoundEmbedded";
-            const string memoryStreamNonCompatible = "TestEmbeddedMemoryStreamNonCompatible";
+            const string resMemoryStream = "TestSound";
+            const string resMemoryStreamEmbedded = "TestSoundEmbedded"; // when compiled, it is Stream in Framework, BinaryFormatter payload in Core
 
             // Getting resources from inv: this does not trigger a merge yet
-            Assert.IsInstanceOf<MemoryStream>(manager.GetObject(memoryStreamCompatible, inv));
-#if NETFRAMEWORK
-            Assert.IsNull(manager.GetObject("NonCompatibleTestMemoryStream", inv));
-#else
-            Assert.IsInstanceOf<MemoryStream>(manager.GetObject(memoryStreamNonCompatible, inv));
-#endif
+            Assert.IsInstanceOf<Stream>(manager.GetObject(resMemoryStream, inv));
 
             // checking whether a string resource from a compiled resource was recognized as string and got the translation prefix.
             // This also triggers a merge for all resources due to AppendOnLoad. This must work without deserializing BF resources even if SafeMode is false.
             Assert.IsTrue(manager.GetString("TestTextFile", en).StartsWith(LanguageSettings.UntranslatedResourcePrefix, StringComparison.Ordinal));
 
-            var rsInv = manager.GetResourceSet(inv, false, false);
-            var rsEn = manager.GetResourceSet(en, false, false);
+            var rsInv = manager.GetResourceSet(inv, false, false)!;
+            var rsEn = manager.GetResourceSet(en, false, false)!;
 
             Assert.IsInstanceOf<CompiledResourceSet>(rsInv);
             Assert.IsInstanceOf<HybridResourceSet>(rsEn);
@@ -827,38 +822,37 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
             Assert.AreEqual(rsInv.GetEnumerator().GetKeysEnumerator().Count(), rsEn.GetEnumerator().GetKeysEnumerator().Count());
 
 #if NETFRAMEWORK
-            // Checking if all resources can be deserialized
+            // Checking if all resources can be deserialized - this frees up the raw xml data
             Assert.AreEqual(rsInv.GetEnumerator().ToEnumerable().Count(), rsEn.GetEnumerator().ToEnumerable().Count());
 #endif
 
             var rsEnExp = manager.GetExpandoResourceSet(en);
             Assert.IsInstanceOf<HybridResourceSet>(rsEnExp);
 
-            // Saving in non-compatible format: MemoryStream already in compatible format does not change
+            // Saving in non-compatible format: known MemoryStream is saved in non-compatible format, BinaryFormatter payload does not change
             Console.WriteLine("Non-compatible format");
             rsEnExp!.Save(Console.Out);
             rsEnExp.SafeMode = true;
-            var node = (ResXDataNode)rsEnExp.GetObject(memoryStreamCompatible)!;
-            Assert.IsNull(node.TypeName);
-            Assert.AreEqual(ResXCommon.BinSerializedObjectMimeType, node.MimeType);
-            node = (ResXDataNode)rsEnExp.GetObject(memoryStreamNonCompatible)!;
+            var node = (ResXDataNode)rsEnExp.GetObject(resMemoryStream)!;
             Assert.AreEqual(typeof(MemoryStream).FullName, node.TypeName);
             Assert.AreEqual(ResXCommon.ByteArraySerializedObjectMimeType, node.MimeType);
-            rsEnExp.SafeMode = false;
-            Assert.IsInstanceOf<MemoryStream>(rsEnExp.GetObject(memoryStreamCompatible));
-            Assert.IsInstanceOf<MemoryStream>(rsEnExp.GetObject(memoryStreamNonCompatible));
+#if !NETFRAMEWORK // in .NET Framework this is also a Stream
+            node = (ResXDataNode)rsEnExp.GetObject(resMemoryStreamEmbedded)!;
+            Assert.IsNull(node.TypeName);
+            Assert.AreEqual(ResXCommon.BinSerializedObjectMimeType, node.MimeType);
+#endif
 
             // Saving in compatible format: MemoryStream in non-compatible format is converted
             Console.WriteLine("Compatible format");
             rsEnExp.Save(Console.Out, true);
             rsEnExp.SafeMode = true;
-            Assert.IsNull(((ResXDataNode)rsEnExp.GetObject(memoryStreamCompatible))!.TypeName);
-            Assert.IsNull(((ResXDataNode)rsEnExp.GetObject(memoryStreamNonCompatible))!.TypeName);
-            Assert.AreEqual(ResXCommon.BinSerializedObjectMimeType, ((ResXDataNode)rsEnExp.GetObject(memoryStreamCompatible))!.MimeType);
-            Assert.AreEqual(ResXCommon.BinSerializedObjectMimeType, ((ResXDataNode)rsEnExp.GetObject(memoryStreamNonCompatible))!.MimeType);
+            Assert.IsNull(((ResXDataNode)rsEnExp.GetObject(resMemoryStream))!.TypeName);
+            Assert.IsNull(((ResXDataNode)rsEnExp.GetObject(resMemoryStreamEmbedded))!.TypeName);
+            Assert.AreEqual(ResXCommon.BinSerializedObjectMimeType, ((ResXDataNode)rsEnExp.GetObject(resMemoryStreamEmbedded))!.MimeType);
+            Assert.AreEqual(ResXCommon.BinSerializedObjectMimeType, ((ResXDataNode)rsEnExp.GetObject(resMemoryStream))!.MimeType);
             rsEnExp.SafeMode = false;
-            Assert.IsInstanceOf<MemoryStream>(rsEnExp.GetObject(memoryStreamCompatible));
-            Assert.IsInstanceOf<MemoryStream>(rsEnExp.GetObject(memoryStreamNonCompatible));
+            Assert.IsInstanceOf<MemoryStream>(rsEnExp.GetObject(resMemoryStream));
+            Assert.IsInstanceOf<MemoryStream>(rsEnExp.GetObject(resMemoryStreamEmbedded));
         }
 
         [Test]
@@ -897,7 +891,7 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
             }
         }
 
-        #endregion
+#endregion
 
         #region Private Methods
 
@@ -985,6 +979,6 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
 
         #endregion
 
-        #endregion
+#endregion
     }
 }

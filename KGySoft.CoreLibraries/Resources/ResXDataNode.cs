@@ -359,14 +359,45 @@ namespace KGySoft.Resources
             GenerateNodeInfoError = 1 << 3,
 
             // The possible types of the cachedRawData field
+            
+            /// <summary>
+            /// Byte array. Can also be changed from other types after deserialization, though that is not expected.
+            /// </summary>
             ByteArray = 1 << 4,
+
+            /// <summary>
+            /// Memory stream. Initialized as such directly only from object, file ref or compiled resource,
+            /// but can be changed from other types after deserializing. Embedding a resource as memory stream is not supported officially.
+            /// </summary>
             MemoryStream = 2 << 4,
-            BinaryFormatterStream = 3 << 4, // only embedded
-            TypeConverterArray = 4 << 4, // officially only embedded, but including stream ctor
-            StreamCtor = 5 << 4, // only file ref
-            BinarySerializationFormatterStream = 6 << 4, // only non-compatible mode
+
+            /// <summary>
+            /// Binary formatter payload. Only as embedded. If the deserialized object is actually a byte array or memory stream, we can switch the type.
+            /// </summary>
+            BinaryFormatterStream = 3 << 4,
+
+            /// <summary>
+            /// Officially only for embedded resources, while file refs for the same types require a stream ctor.
+            /// We support both for embedded resources, this type just means that a type converter is preferred, but we can switch.
+            /// </summary>
+            TypeConverterArray = 4 << 4,
+
+            /// <summary>
+            /// Officially only for file refs. When converting a file ref to an embedded resource, we keep this RawDataType as a preference,
+            /// but if no such ctor is found, supporting type converter with byte[], too.
+            /// </summary>
+            StreamCtor = 5 << 4,
+
+            /// <summary>
+            /// Only in non-compatible mode, only as embedded.
+            /// </summary>
+            BinarySerializationFormatterStream = 6 << 4,
+
 #if NETFRAMEWORK
-            SoapFormatterStream = 7 << 4, // only .NET Framework 
+            /// <summary>
+            /// .NET Framework only, maintained for compatibility with System.Resources.ResXDataNode.
+            /// </summary>
+            SoapFormatterStream = 7 << 4,
 #endif
 
             RawDataTypeMask = 0b111 << 4
@@ -607,6 +638,7 @@ namespace KGySoft.Resources
         /// <summary>
         /// Gets the assembly qualified name of the node, or null, if type cannot be determined until it's deserialized.
         /// </summary>
+        [DebuggerBrowsable(DebuggerBrowsableState.Never)] // preventing it from evaluation while debugging
         internal string? AssemblyQualifiedName
         {
             get
@@ -616,7 +648,8 @@ namespace KGySoft.Resources
 
                 if (cachedValue != null)
                 {
-                    assemblyQualifiedName = cachedValue.GetType().AssemblyQualifiedName;
+                    // not allowing derived memory stream types
+                    assemblyQualifiedName = (cachedValue is MemoryStream ? typeof(MemoryStream) : cachedValue.GetType()).AssemblyQualifiedName;
                     AqnValid = true;
                 }
                 else if (nodeInfo != null)
@@ -640,7 +673,7 @@ namespace KGySoft.Resources
                         assemblyQualifiedName = fullName + ", " + nodeInfo.AssemblyAliasValue;
                     }
                 }
-                else // if (fileRef != null)
+                else if (fileRef != null)
                 {
                     AqnValid = false;
                     assemblyQualifiedName = fileRef!.TypeName;
@@ -990,6 +1023,12 @@ namespace KGySoft.Resources
             return result;
         }
 
+        private static bool CanConvertNatively(object instance, bool compatibleFormat)
+        {
+            Type type = instance.GetType();
+            return type.CanBeParsedNatively() && (!compatibleFormat || !type.In(nonCompatibleModeNativeTypes));
+        }
+
         #endregion
 
         #region Instance Methods
@@ -1237,7 +1276,7 @@ namespace KGySoft.Resources
             if (aqn != null && !IsNullRef(aqn) && !aqn.StartsWith(stringName, StringComparison.Ordinal) && (fileRef == null || !fileRef.TypeName.StartsWith(stringName, StringComparison.Ordinal)))
                 Throw.InvalidOperationException(Res.ResourcesNonStringResourceWithType(Name, fileRef == null ? aqn : fileRef.TypeName));
 
-            Debug.Assert(fileRef != null || nodeInfo != null);
+            Debug.Assert(fileRef != null || nodeInfo != null || cachedRawData != null);
             object? result;
 
             try
@@ -1273,11 +1312,11 @@ namespace KGySoft.Resources
                 return @ref.ToString();
 
             // Here there is no available string data. In AOT mode not generating node info for unsupported types to prevent requiring [RDC]/[RUC] for strings
-            Debug.Assert(cachedValue != null, "If nodeInfo and fileRef are null, cachedValue must not be null");
+            Debug.Assert(cachedValue != null || cachedRawData != null, "If nodeInfo and fileRef are null, cachedValue or cachedRawData must not be null");
 
             // Generating nodeInfo. If it fails, it is a problem in itself when actually saving the resource, but getting as string in safe mode still must work here.
             TryGenerateNodeInfo();
-            return nodeInfo?.ValueData ?? cachedValue!.ToStringInternal(CultureInfo.InvariantCulture);
+            return nodeInfo?.ValueData ?? (cachedValue ?? RawDataType).ToStringInternal(CultureInfo.InvariantCulture);
         }
 
         /// <summary>
@@ -1400,17 +1439,40 @@ namespace KGySoft.Resources
                     assemblyQualifiedName = null;
                 }
             }
-            // first initialization or switching to compatible format
+            // generating the node info from existing binary raw data (if not compatible format is requested for a MemoryStream or KGy SOFT formatted object)
+            else if (cachedRawData is byte[] bytes && !(compatibleFormat == true && (nodeInfo?.CompatibleFormat == false // e.g. when RawDataType is TypeConverterArray for a MemoryStream
+                || RawDataType is BitFields.MemoryStream or BitFields.BinarySerializationFormatterStream)))
+            {
+                InitNodeInfoFromRawData(result, bytes, typeNameConverter, compatibleFormat.GetValueOrDefault());
+            }
+            // (Re)generating nodeInfo or switching to compatible format. Here we must have an instance.
+            // If we don't have one, we must deserialize the possibly non-compatible format to recreate the nodeInfo in a compatible one.
             else
             {
-                // Cached value can be null here when we are switching to compatible format and there was no deserialization yet.
-                object? instance = NotCloned || UserResource && nodeInfo == null ? cachedValue : null;
-                nodeInfo ??= result;
-                instance ??= NodeInfoToObject(null, safeMode, null) ?? ResXNullRef.Value;
-                InitNodeInfo(instance, typeNameConverter, compatibleFormat.GetValueOrDefault());
+                // taking the cached instance only if it is not needed to be cloned, or when there is no other data to generate the (changed) node data
+                object? instance = NotCloned ? cachedValue : null;
+                Debug.Assert(cachedValue != null || nodeInfo != null || cachedRawData != null, "No data to create the DataNodeInfo from");
+                Debug.Assert(cachedValue == null || cachedValue.GetType().CanOmitCloning() == NotCloned, "NotCloned is set incorrectly");
+                if (instance == null)
+                {
+                    if (cachedRawData != null)
+                    {
+                        var rawDataType = RawDataType;
+                        instance = DeserializeFromCachedRawData(ref cachedRawData, ref rawDataType, null, safeMode);
+                        RawDataType = rawDataType;
+                    }
+                    else
+                        instance = nodeInfo == null ? cachedValue : NodeInfoToObject(null, safeMode, null);
+
+                    instance ??= ResXNullRef.Value;
+                    if (NotCloned)
+                        cachedValue = instance;
+                }
+
+                InitNodeInfoFromObject(result, instance, typeNameConverter, compatibleFormat.GetValueOrDefault());
             }
 
-            return result;
+            return nodeInfo ??= result;
         }
 
         #endregion
@@ -1469,6 +1531,7 @@ namespace KGySoft.Resources
                 // it is safe to deserialize the value
                 case >= ResourceTypeCode.String and <= ResourceTypeCode.TimeSpan or ResourceTypeCode.ByteArray:
                     cachedValue = compiledRes.GetValue();
+                    NotCloned = compiledRes.TypeCode != ResourceTypeCode.ByteArray;
                     return;
 
                 case ResourceTypeCode.Stream:
@@ -1508,9 +1571,25 @@ namespace KGySoft.Resources
         /// </summary>
         [RequiresDynamicCode("Binary serialization in non-compatible format")]
         [RequiresUnreferencedCode("TypeDescriptor.GetConverter, serialization")]
-        private void InitNodeInfo(object instance, Func<Type, string?>? typeNameConverter, bool compatibleFormat)
+        private void InitNodeInfoFromObject(DataNodeInfo info, object instance, Func<Type, string?>? typeNameConverter, bool compatibleFormat)
         {
             #region Local Methods
+
+            void InitNodeInfoNative()
+            {
+                info.AssemblyAliasValue = null;
+                if (instance is string str)
+                {
+                    info.CompatibleFormat = true;
+                    info.ValueData = str;
+                    return;
+                }
+
+                Type type = instance.GetType();
+                info.TypeName = ResXCommon.GetAssemblyQualifiedName(type, typeNameConverter, false);
+                info.ValueData = instance.ToStringInternal(CultureInfo.InvariantCulture);
+                info.CompatibleFormat = !type.In(nonCompatibleModeNativeTypes);
+            }
 
 #if NET5_0_OR_GREATER
             [SuppressMessage("Security", "CS0618:Type or member is obsolete", Justification = "To provide compatible format, the result is not supported in safe mode")]
@@ -1577,9 +1656,10 @@ namespace KGySoft.Resources
                     }
                 }
 
-                nodeInfo.ValueData = ResXCommon.ToBase64(serData);
-                nodeInfo.MimeType = ResXCommon.DefaultSerializedObjectMimeType;
-                nodeInfo.CompatibleFormat = true;
+                info.ValueData = ResXCommon.ToBase64(serData);
+                info.TypeName = null;
+                info.MimeType = ResXCommon.DefaultSerializedObjectMimeType;
+                info.CompatibleFormat = true;
             }
 
 #if NETSTANDARD || NETCOREAPP3_0_OR_GREATER
@@ -1599,9 +1679,9 @@ namespace KGySoft.Resources
             #endregion
 
             // 1.) natively supported type
-            if (CanConvertNatively(compatibleFormat))
+            if (CanConvertNatively(instance, compatibleFormat))
             {
-                InitNodeInfoNative(typeNameConverter);
+                InitNodeInfoNative();
                 return;
             }
 
@@ -1611,36 +1691,36 @@ namespace KGySoft.Resources
             if (type == Reflector.ByteArrayType)
             {
                 bytes = (byte[])instance;
-                nodeInfo!.ValueData = ResXCommon.ToBase64(bytes);
+                info.ValueData = ResXCommon.ToBase64(bytes);
                 if (cachedRawData == null)
                 {
                     cachedRawData = bytes;
                     RawDataType = BitFields.ByteArray;
                 }
 
-                nodeInfo.TypeName = ResXCommon.GetAssemblyQualifiedName(Reflector.ByteArrayType, typeNameConverter, compatibleFormat);
-                nodeInfo.AssemblyAliasValue = null;
-                nodeInfo.CompatibleFormat = compatibleFormat;
+                info.TypeName = ResXCommon.GetAssemblyQualifiedName(Reflector.ByteArrayType, typeNameConverter, compatibleFormat);
+                info.AssemblyAliasValue = null;
+                info.CompatibleFormat = compatibleFormat;
                 return;
             }
 
             // 3.) CultureInfo - because CultureInfoConverter sets the CurrentUICulture in a finally block
             if (instance is CultureInfo ci)
             {
-                nodeInfo!.ValueData = ci.Name;
-                nodeInfo.TypeName = ResXCommon.GetAssemblyQualifiedName(typeof(CultureInfo), typeNameConverter, compatibleFormat);
-                nodeInfo.AssemblyAliasValue = null;
-                nodeInfo.CompatibleFormat = true;
+                info.ValueData = ci.Name;
+                info.TypeName = ResXCommon.GetAssemblyQualifiedName(typeof(CultureInfo), typeNameConverter, compatibleFormat);
+                info.AssemblyAliasValue = null;
+                info.CompatibleFormat = true;
                 return;
             }
 
             // 4.) null
             if (instance == ResXNullRef.Value)
             {
-                nodeInfo!.ValueData = null;
-                nodeInfo.TypeName = ResXCommon.GetAssemblyQualifiedName(typeof(ResXNullRef), typeNameConverter, compatibleFormat);
-                nodeInfo.AssemblyAliasValue = null;
-                nodeInfo.CompatibleFormat = compatibleFormat;
+                info.ValueData = null;
+                info.TypeName = ResXCommon.GetAssemblyQualifiedName(typeof(ResXNullRef), typeNameConverter, compatibleFormat);
+                info.AssemblyAliasValue = null;
+                info.CompatibleFormat = compatibleFormat;
                 return;
             }
 
@@ -1654,10 +1734,10 @@ namespace KGySoft.Resources
             {
                 if (toString && fromString)
                 {
-                    nodeInfo!.ValueData = tc.ConvertToInvariantString(instance);
-                    nodeInfo.TypeName = ResXCommon.GetAssemblyQualifiedName(type, typeNameConverter, compatibleFormat);
-                    nodeInfo.AssemblyAliasValue = null;
-                    nodeInfo.CompatibleFormat = true;
+                    info.ValueData = tc.ConvertToInvariantString(instance);
+                    info.TypeName = ResXCommon.GetAssemblyQualifiedName(type, typeNameConverter, compatibleFormat);
+                    info.AssemblyAliasValue = null;
+                    info.CompatibleFormat = true;
                     return;
                 }
             }
@@ -1676,22 +1756,22 @@ namespace KGySoft.Resources
             {
                 bytes = RawDataType == BitFields.TypeConverterArray ? cachedRawData : null;
                 bytes ??= (byte[])tc.ConvertTo(instance, Reflector.ByteArrayType)!;
-                nodeInfo!.ValueData = ResXCommon.ToBase64(bytes);
+                info.ValueData = ResXCommon.ToBase64(bytes);
                 if (cachedRawData == null)
                 {
                     cachedRawData = bytes;
                     RawDataType = BitFields.TypeConverterArray;
                 }
 
-                nodeInfo.MimeType = ResXCommon.ByteArraySerializedObjectMimeType;
-                nodeInfo.TypeName = ResXCommon.GetAssemblyQualifiedName(instance is MemoryStream ? typeof(MemoryStream) : type, typeNameConverter, compatibleFormat);
-                nodeInfo.AssemblyAliasValue = null;
-                nodeInfo.CompatibleFormat = instance is not MemoryStream;
+                info.MimeType = ResXCommon.ByteArraySerializedObjectMimeType;
+                info.TypeName = ResXCommon.GetAssemblyQualifiedName(instance is MemoryStream ? typeof(MemoryStream) : type, typeNameConverter, compatibleFormat);
+                info.AssemblyAliasValue = null;
+                info.CompatibleFormat = instance is not MemoryStream;
                 return;
             }
 
-            nodeInfo!.TypeName = null;
-            nodeInfo.AssemblyAliasValue = null;
+            info.TypeName = null;
+            info.AssemblyAliasValue = null;
 
             // 7.) to byte[] by system BinaryFormatter - NOTE: it cannot be deserialized in safe mode
             if (compatibleFormat)
@@ -1711,32 +1791,60 @@ namespace KGySoft.Resources
                 bytes = serializer.Serialize(instance);
             }
 
-            nodeInfo.ValueData = ResXCommon.ToBase64(bytes);
+            info.ValueData = ResXCommon.ToBase64(bytes);
             if (RawDataType != BitFields.BinarySerializationFormatterStream) // changing even BF stream
             {
                 cachedRawData = bytes;
                 RawDataType = BitFields.BinarySerializationFormatterStream;
             }
 
-            nodeInfo.MimeType = ResXCommon.KGySoftSerializedObjectMimeType;
-            nodeInfo.CompatibleFormat = false;
+            info.MimeType = ResXCommon.KGySoftSerializedObjectMimeType;
+            info.CompatibleFormat = false;
         }
 
-        private void InitNodeInfoNative(Func<Type, string?>? typeNameConverter)
+        private void InitNodeInfoFromRawData(DataNodeInfo info, byte[] bytes, Func<Type, string?>? typeNameConverter, bool compatibleFormat)
         {
-            Debug.Assert(cachedValue != null);
-            nodeInfo!.AssemblyAliasValue = null;
-            if (cachedValue is string str)
-            {
-                nodeInfo.CompatibleFormat = true;
-                nodeInfo.ValueData = str;
-                return;
-            }
+            info.ValueData = ResXCommon.ToBase64(bytes);
+            info.AssemblyAliasValue = null;
+            info.MimeType = null;
 
-            Type type = cachedValue!.GetType();
-            nodeInfo.TypeName = ResXCommon.GetAssemblyQualifiedName(type, typeNameConverter, false);
-            nodeInfo.ValueData = cachedValue.ToStringInternal(CultureInfo.InvariantCulture);
-            nodeInfo.CompatibleFormat = !type.In(nonCompatibleModeNativeTypes);
+            switch (RawDataType)
+            {
+                case BitFields.ByteArray:
+                    info.TypeName = ResXCommon.GetAssemblyQualifiedName(Reflector.ByteArrayType, typeNameConverter, compatibleFormat);
+                    info.CompatibleFormat = compatibleFormat;
+                    return;
+
+                case BitFields.MemoryStream:
+                    Debug.Assert(!compatibleFormat, "Embedded MemoryStream is not supported in compatible format");
+                    info.TypeName = ResXCommon.GetAssemblyQualifiedName(typeof(MemoryStream), typeNameConverter, compatibleFormat);
+                    info.MimeType = ResXCommon.ByteArraySerializedObjectMimeType;
+                    info.CompatibleFormat = false;
+                    break;
+
+                case BitFields.BinaryFormatterStream:
+                    info.TypeName = null;
+                    info.MimeType = ResXCommon.DefaultSerializedObjectMimeType;
+                    info.CompatibleFormat = true;
+                    break;
+
+                case BitFields.TypeConverterArray or BitFields.StreamCtor:
+                    Debug.Assert(AssemblyQualifiedName is not null);
+                    info.TypeName = AssemblyQualifiedName;
+                    info.MimeType = ResXCommon.ByteArraySerializedObjectMimeType;
+                    info.CompatibleFormat = true;
+                    break;
+
+                case BitFields.BinarySerializationFormatterStream:
+                    info.TypeName = null;
+                    info.MimeType = ResXCommon.KGySoftSerializedObjectMimeType;
+                    info.CompatibleFormat = false;
+                    break;
+
+                default:
+                    Throw.InvalidOperationException(Res.InternalError($"Unexpected raw data type {RawDataType}"));
+                    break;
+            }
         }
 
         /// <summary>
@@ -1827,7 +1935,7 @@ namespace KGySoft.Resources
                 if (notCloned)
                     NotCloned = true;
             }
-            
+
             // cleaning up only if the type does not need cloning, or when we have the raw data bytes cache
             if (cleanupRawData && (notCloned || cachedRawData != null))
             {
@@ -1843,8 +1951,9 @@ namespace KGySoft.Resources
                 }
             }
 
-            // if AQN is already set, but not from the resulting type, resetting it with the real type of the value
-            if (!AqnValid && assemblyQualifiedName != null)
+            // If AQN is already set, but not from the resulting type, resetting it with the real type of the value.
+            // Setting it also when the value is not cached, so a possible next save will know the type even after a cleanup.
+            if (!AqnValid && (assemblyQualifiedName is not null || cachedValue is null))
             {
                 assemblyQualifiedName = result!.GetType().AssemblyQualifiedName;
                 AqnValid = true;
@@ -1904,10 +2013,10 @@ namespace KGySoft.Resources
 
         private void TryGenerateNodeInfo()
         {
-            if (nodeInfo != null)
+            if (nodeInfo is not null)
                 return;
 
-            if ((RuntimeFeature.IsDynamicCodeSupported || CanConvertNatively(false)) && !GenerateNodeInfoError)
+            if ((RuntimeFeature.IsDynamicCodeSupported || cachedRawData is not object instance || CanConvertNatively(instance, false)) && !GenerateNodeInfoError)
             {
                 try
                 {
@@ -1918,13 +2027,6 @@ namespace KGySoft.Resources
                     GenerateNodeInfoError = true;
                 }
             }
-        }
-
-        private bool CanConvertNatively(bool compatibleFormat)
-        {
-            Debug.Assert(cachedValue != null);
-            Type type = cachedValue!.GetType();
-            return type.CanBeParsedNatively() && (!compatibleFormat || !type.In(nonCompatibleModeNativeTypes));
         }
 
         [RequiresDynamicCode("NodeInfoToObjectByMime")]
@@ -2134,7 +2236,7 @@ namespace KGySoft.Resources
                     XmlException xml = ResXCommon.CreateXmlException(newMessage, dataNodeInfo.Line, dataNodeInfo.Column);
                     Throw.TypeLoadException(newMessage, xml);
                 }
-                
+
                 // NOTE: For file refs custom types (e.g. Bitmap or Icon) expected to have a stream constructor, and when choosing to embed the same resource,
                 // the System strategy changes to expect a TypeConverter that can convert from byte[]. When such resources are compiled, these become two different format types.
                 // We handle both approaches for both file ref and embedded resources, preserving the original logic as a preference, but overriding it when the default preference fails.
