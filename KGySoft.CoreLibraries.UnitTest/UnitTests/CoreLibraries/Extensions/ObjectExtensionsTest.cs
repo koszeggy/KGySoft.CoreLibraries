@@ -151,7 +151,7 @@ namespace KGySoft.CoreLibraries.UnitTests.CoreLibraries.Extensions
         {
             #region Local Methods
 
-            static void Test<[DynamicallyAccessedMembers(DynamicallyAccessedMembers.AllConstructors | DynamicallyAccessedMemberTypes.Interfaces)]TTarget>(
+            static void Test<[DynamicallyAccessedMembers(DynamicallyAccessedMembers.AllConstructors | DynamicallyAccessedMembers.Interfaces)]TTarget>(
                 object source, TTarget expectedResult)
             {
                 Console.Write($"{source?.GetType().GetName(TypeNameKind.ShortName) ?? "<null>"} ({AsString(source)}) -> {typeof(TTarget).GetName(TypeNameKind.ShortName)} ");

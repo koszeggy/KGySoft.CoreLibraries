@@ -1367,7 +1367,11 @@ namespace KGySoft.Collections
 #if NET5_0_OR_GREATER
             return ref Unsafe.NullRef<TValue>();
 #else
+#if NET35
+            var result = new StrongBox<TValue>(default);
+#else
             var result = new StrongBox<TValue>();
+#endif
             return ref result.Value; // becomes invalid immediately, must not be dereferenced if success is false
 #endif
         }

@@ -194,11 +194,14 @@ namespace KGySoft.CoreLibraries.UnitTests.Serialization.Xml
 #if NET6_0_OR_GREATER
                 new NFloat(+0.0f),
                 new NFloat(-0.0f),
+#endif
+
+#if NET7_0_OR_GREATER // though NFloat is supported in .NET 6, these members are available in .NET 7+
                 NFloat.NegativeInfinity,
                 NFloat.PositiveInfinity,
                 NFloat.NaN,
                 NFloat.MinValue,
-                NFloat.MaxValue,
+                NFloat.MaxValue, 
 #endif
 
 #if NET11_0_OR_GREATER

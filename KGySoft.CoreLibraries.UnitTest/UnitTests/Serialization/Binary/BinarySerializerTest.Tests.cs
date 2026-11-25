@@ -303,7 +303,7 @@ namespace KGySoft.CoreLibraries.UnitTests.Serialization.Binary
 #if NET6_0_OR_GREATER
                 DateOnly.FromDateTime(DateTime.Today),
                 TimeOnly.FromDateTime(DateTime.Now),
-                (NFloat)1,
+                new NFloat(1f),
 #endif
 
 #if NET7_0_OR_GREATER
@@ -997,10 +997,10 @@ namespace KGySoft.CoreLibraries.UnitTests.Serialization.Binary
 #if NET6_0_OR_GREATER
                 new DateOnly[] { DateOnly.FromDateTime(DateTime.Today), DateOnly.MaxValue },
                 new TimeOnly[] { TimeOnly.FromDateTime(DateTime.Now), TimeOnly.MaxValue },
-                new NFloat[] { NFloat.Epsilon, NFloat.MaxValue },
 #endif
 
 #if NET7_0_OR_GREATER
+                new NFloat[] { NFloat.Epsilon, NFloat.MaxValue }, // though NFloat is supported in .NET 6, these members are available in .NET 7+
                 new Int128[] { 1, 2 },
                 new UInt128[] { 1, 2 },
 #endif
@@ -1288,7 +1288,7 @@ namespace KGySoft.CoreLibraries.UnitTests.Serialization.Binary
 #if NET6_0_OR_GREATER
                 new DateOnly?[] { DateOnly.FromDateTime(DateTime.Today), null },
                 new TimeOnly?[] { TimeOnly.FromDateTime(DateTime.Now), null },
-                new NFloat?[] { NFloat.Epsilon, null },
+                new NFloat?[] { new NFloat(1f), null },
 #endif
 
 #if NET7_0_OR_GREATER

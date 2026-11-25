@@ -173,12 +173,13 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
         private static void ReadWriteReadResX(string path, bool generateAliases, bool compatibilityMode)
         {
             // read from file
-            List<DictionaryEntry> reference, check;
+            List<KeyValuePair<string, ResXDataNode>> reference;
+            List<DictionaryEntry> check;
             string basePath = Path.GetDirectoryName(path);
             using (ResXResourceReader reader = new ResXResourceReader(path) { BasePath = basePath, SafeMode = true })
             {
-                // reference contains now string-ResXDataNode elements
-                reference = [.. reader.Cast<DictionaryEntry>()];
+                reference = reader.GetEnumerator().ToEnumerable<string, ResXDataNode>().ToList();
+                RemoveUnsupportedResources(reference);
             }
 
             // write to string: from ResXDataNodes without generated values
@@ -192,12 +193,11 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
             using (ResXResourceReader reader = ResXResourceReader.FromFileContents(sb.ToString()))
             {
                 reader.BasePath = basePath;
-                // check contains now string-object elements
-                check = [.. reader.Cast<DictionaryEntry>()];
+                check = reader.Cast<DictionaryEntry>().ToList();
             }
 
             // compare 1: check is from ResXDataNodes objects with original DataNodeInfos and without generated values
-            AssertItemsEqual(reference.Select(de => new DictionaryEntry(de.Key, ((ResXDataNode)de.Value).GetValue())), check);
+            AssertItemsEqual(reference.Select(de => new DictionaryEntry(de.Key, de.Value.GetValue())), check);
 
             // -----------------
 
@@ -206,19 +206,18 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
             using (ResXResourceWriter writer = new ResXResourceWriter(new StringWriter(sb)) { AutoGenerateAlias = generateAliases, CompatibleFormat = compatibilityMode })
             {
                 // cleaning up nodes during the compare so DataNodeInfos will be nullified in reference
-                reference.ForEach(de => writer.AddResource(de.Key.ToString(), ((ResXDataNode)de.Value).GetValue(cleanupRawData: true)));
+                reference.ForEach(de => writer.AddResource(de.Key.ToString(), de.Value.GetValue(cleanupRawData: true)));
             }
 
             // re-read from string
             using (ResXResourceReader reader = ResXResourceReader.FromFileContents(sb.ToString()))
             {
                 // no base path is needed because there are no filerefs
-                // check contains now string-object elements
-                check = [.. reader.Cast<DictionaryEntry>()];
+                check = reader.Cast<DictionaryEntry>().ToList();
             }
 
             // compare 2: check is from objects so DataNodeInfos are generated, every object is embedded
-            AssertItemsEqual(reference.Select(de => new DictionaryEntry(de.Key, ((ResXDataNode)de.Value).GetValue())), check);
+            AssertItemsEqual(reference.Select(de => new DictionaryEntry(de.Key, de.Value.GetValue())), check);
 
             // -----------------
 
@@ -234,12 +233,23 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
             using (ResXResourceReader reader = ResXResourceReader.FromFileContents(sb.ToString()))
             {
                 reader.BasePath = basePath;
-                // check contains now string-object elements
-                check = [.. reader.Cast<DictionaryEntry>()];
+                check = reader.Cast<DictionaryEntry>().ToList();
             }
 
             // compare 3: check is from ResXDataNodes objects with re-generated DataNodeInfos from values
-            AssertItemsEqual(reference.Select(de => new DictionaryEntry(de.Key, ((ResXDataNode)de.Value).GetValue())), check);
+            AssertItemsEqual(reference.Select(de => new DictionaryEntry(de.Key, de.Value.GetValue())), check);
+        }
+
+        private static void RemoveUnsupportedResources(List<KeyValuePair<string, ResXDataNode>> reference)
+        {
+            string[] unsupportedNames = TestedFramework == TargetFramework.NetFramework
+                ? Reflector.EmptyArray<string>()
+                : ["TestObjectEmbedded"];
+
+            if (unsupportedNames.Length == 0)
+                return;
+
+            reference.RemoveAll(r => r.Key.ContainsAny(unsupportedNames));
         }
 
 #if NETFRAMEWORK
@@ -372,14 +382,10 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
             ReadWriteReadResX(path, false, true);
             ReadWriteReadResX(path, true, false);
 
-#if NETFRAMEWORK
-            if (EnvironmentHelper.IsMono)
-                return;
             path = Combine(Files.GetExecutingPath(), "Resources", "TestResourceResX.resx");
             ReadWriteReadResX(path, true, true);
             ReadWriteReadResX(path, false, true);
             ReadWriteReadResX(path, true, false);
-#endif
         }
 
         [Test]
@@ -842,11 +848,7 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
 #endif
 
             KGySerializeObjects(referenceObjects, true, safeMode: false); // apart from simple byte[] BinaryFormatter is used, which is not supported in safe mode
-#if NETCOREAPP3_0 // .NET Core 3.0 fails to deserialize empty byte array - returns null instead
-            KGySerializeObjects(referenceObjects, false, false);
-#else
             KGySerializeObjects(referenceObjects, false);
-#endif
         }
 
         /// <summary>
@@ -865,9 +867,7 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
 #if NETFRAMEWORK
             SystemSerializeObjects(referenceObjects);
 #endif
-#if !NET8_0_OR_GREATER
             KGySerializeObjects(referenceObjects, true, safeMode: false);
-#endif
             KGySerializeObjects(referenceObjects, false);
 
 #if !AOT // PlatformNotSupportedException: Arrays with non-zero lower bounds are not supported.
@@ -944,9 +944,7 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
                 // To be able to resolve HashSet in safe mode
                 Reflector.ResolveAssembly("System.Core");
 #endif
-#if !NET8_0_OR_GREATER
                 KGySerializeObjects(referenceObjects, true, false, safeMode: false); // system reader fails on full non-mscorlib type parsing 
-#endif
                 KGySerializeObjects(referenceObjects, false);
             }
             finally
@@ -996,9 +994,7 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
 #if NETFRAMEWORK
             SystemSerializeObjects(referenceObjects);
 #endif
-#if !NET8_0_OR_GREATER
             KGySerializeObjects(referenceObjects, true, safeMode: false);
-#endif
             KGySerializeObjects(referenceObjects, false, safeMode: false);
 
             referenceObjects = new object[]
@@ -1030,9 +1026,7 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
 #if NETFRAMEWORK
             SystemSerializeObjects(referenceObjects);
 #endif
-#if !NET8_0_OR_GREATER
             KGySerializeObjects(referenceObjects, true, safeMode: false);
-#endif
             KGySerializeObjects(referenceObjects, false);
         }
 
@@ -1052,7 +1046,7 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
 		        DBNull.Value, // type name must not be set -> UnitySerializationHolder is used  
 #endif
 #if NETFRAMEWORK
-                //Encoding.GetEncoding("shift_jis"), // type name must not be set -> encoding type is changed  
+                Encoding.GetEncoding("shift_jis"), // type name must not be set -> encoding type is changed  
 #endif
                 CultureInfo.CurrentCulture, // special handling for culture info
                 new List<int[][,]> // generic type: system ResXSerializationBinder parses it wrongly, but if versions do not change, it fortunately works due to concatenation
@@ -1064,9 +1058,7 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
 #if NETFRAMEWORK
             SystemSerializeObjects(referenceObjects);
 #endif
-#if !NET8_0_OR_GREATER
             KGySerializeObjects(referenceObjects, true, true, typeNameConverter, typeResolver, false);
-#endif
             KGySerializeObjects(referenceObjects, false, true, typeNameConverter, typeResolver);
         }
 

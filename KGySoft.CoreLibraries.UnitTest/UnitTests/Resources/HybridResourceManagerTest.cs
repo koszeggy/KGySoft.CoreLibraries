@@ -23,6 +23,9 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Resources;
+#if NETCOREAPP2_0 || NETCOREAPP2_1
+using System.Runtime.Serialization;
+#endif
 using System.Text;
 
 using KGySoft.Collections;
@@ -334,7 +337,7 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
 
             ////////////////////////
 
-            // compiled framework: Stream; compiled core/resx: BinaryFormatter/MemoryStream
+            // compiled framework/Core 2.x: Stream; compiled core 3+/resx: BinaryFormatter/MemoryStream
             resName = "TestSoundEmbedded";
             Console.WriteLine(resName);
             manager.SafeMode = false;
@@ -349,11 +352,13 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
             // in safe mode non-serialized BinaryFormatter streams are returned directly
             manager.SafeMode = true;
             manager.ReleaseAllResources();
-            manager.Source = TestedFramework == TargetFramework.NetFramework ? ResourceManagerSources.ResXOnly : ResourceManagerSources.CompiledOnly;
-            MemoryStream bfStream = manager.GetStream(resName, inv)!;
-            Assert.AreNotEqual(compiled.Length, bfStream.Length);
             manager.Source = ResourceManagerSources.ResXOnly;
+            MemoryStream bfStream = manager.GetStream(resName, inv)!;
+            Assert.AreNotEqual(resx.Length, bfStream.Length);
+#if NETCOREAPP3_0_OR_GREATER // Core 3+: BF/MS; older: plain MemoryStream
+            manager.Source = ResourceManagerSources.CompiledOnly;
             Assert.AreEqual(bfStream.Length, manager.GetStream(resName, inv)!.Length);
+#endif
 
             // but once cached, returning the expected stream in safe mode, too
             manager.Source = ResourceManagerSources.CompiledOnly;
@@ -371,15 +376,16 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
 
             ////////////////////////
 
-            // compiled framework: null; compiled core/resx: special handling (system core would be TypeConverter string)
+            // compiled framework/Core 2.x: null; compiled core 3+/resx: special handling (system core would be TypeConverter string)
             resName = "TestEmbeddedMemoryStreamNonCompatible";
             Console.WriteLine(resName);
             manager.SafeMode = false;
+#if NETCOREAPP3_0_OR_GREATER
             manager.Source = ResourceManagerSources.CompiledOnly;
             compiled = manager.GetStream(resName, inv)!;
-            Assert.That(compiled, TestedFramework == TargetFramework.NetFramework ? Is.Null : Is.InstanceOf<MemoryStream>());
-            if (TestedFramework != TargetFramework.NetFramework)
-                Assert.AreNotSame(compiled, manager.GetStream(resName, inv), "Compiled: streams should not be the same reference");
+            Assert.IsInstanceOf<MemoryStream>(compiled);
+            Assert.AreNotSame(compiled, manager.GetStream(resName, inv), "Compiled: streams should not be the same reference");
+#endif
             manager.Source = ResourceManagerSources.ResXOnly;
             resx = manager.GetStream(resName, inv)!;
             Assert.AreNotSame(resx, manager.GetStream(resName, inv), "ResX: streams should not be the same reference");
@@ -387,7 +393,7 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
             // in safe mode embedded streams are always returned even when they are not cached
             manager.SafeMode = true;
             manager.ReleaseAllResources();
-#if NETCOREAPP
+#if NETCOREAPP3_0_OR_GREATER
             manager.Source = ResourceManagerSources.CompiledOnly;
             compiled = manager.GetStream(resName, inv)!;
             Assert.AreEqual(compiled.Length, manager.GetStream(resName, inv)!.Length); // the UnmanagedMemoryStream is not cached
@@ -448,26 +454,26 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
 
             ////////////////////////
 
-            // compiled framework: null; compiled core: TypeConverterString (special handling); resx: byte[]
+#if NETCOREAPP3_0_OR_GREATER
+            // compiled framework/Core 2.x: null; compiled core 3+: TypeConverterString (special handling); resx: byte[]
             resName = "TestBytesInvalid";
             Console.WriteLine(resName);
             manager.SafeMode = false;
             manager.ReleaseAllResources();
             manager.Source = ResourceManagerSources.CompiledOnly;
             compiled = manager.GetStream(resName, inv)!;
-            Assert.That(compiled, TestedFramework == TargetFramework.NetFramework ? Is.Null : Is.InstanceOf<MemoryStream>());
+            Assert.IsNotNull(compiled);
             manager.Source = ResourceManagerSources.ResXOnly;
             resx = manager.GetStream(resName, inv)!;
             Assert.AreNotSame(resx, manager.GetStream(resName, inv));
-            if (TestedFramework != TargetFramework.NetFramework)
-                AssertItemsEqual(compiled.ToArray(), resx.ToArray());
+            AssertItemsEqual(compiled.ToArray(), resx.ToArray());
 
             // embedded byte arrays are returned in safe mode, too
             manager.SafeMode = true;
             manager.ReleaseAllResources();
             resx = manager.GetStream(resName, inv)!;
-            if (TestedFramework != TargetFramework.NetFramework)
-                AssertItemsEqual(compiled.ToArray(), resx.ToArray());
+            AssertItemsEqual(compiled.ToArray(), resx.ToArray());
+#endif
 
             ////////////////////////
 
@@ -477,7 +483,7 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
             manager.SafeMode = false;
             manager.ReleaseAllResources();
             manager.Source = ResourceManagerSources.CompiledOnly;
-            Assert.Throws<InvalidOperationException>(() => manager.GetStream(resName, inv), Res.ResourcesNonStreamResourceWithType(resName, Reflector.StringType));
+            AssertThrows<InvalidOperationException>(() => manager.GetStream(resName, inv), Res.ResourcesNonStreamResourceWithType(resName, Reflector.StringType));
             manager.Source = ResourceManagerSources.ResXOnly;
             AssertThrows<InvalidOperationException>(() => manager.GetStream(resName, inv), Res.ResourcesNonStreamResourceWithType(resName, Reflector.StringType));
 
@@ -499,7 +505,7 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
             manager.SafeMode = false;
             manager.ReleaseAllResources();
             manager.Source = ResourceManagerSources.CompiledOnly;
-            Assert.Throws<InvalidOperationException>(() => manager.GetStream(resName, inv), Res.ResourcesNonStreamResourceWithType(resName, Reflector.StringType));
+            AssertThrows<InvalidOperationException>(() => manager.GetStream(resName, inv), Res.ResourcesNonStreamResourceWithType(resName, Reflector.StringType));
             manager.Source = ResourceManagerSources.ResXOnly;
             AssertThrows<InvalidOperationException>(() => manager.GetStream(resName, inv), Res.ResourcesNonStreamResourceWithType(resName, Reflector.StringType));
 
@@ -516,13 +522,17 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
 
             //////////////////////////
 
-            // compiled framework: BinaryFormatter; compiled core: StreamCtor; resx: file ref/Bitmap
+            // compiled framework/core 2.x: BinaryFormatter; compiled core 3+: StreamCtor; resx: file ref/Bitmap
             resName = "TestImage";
             Console.WriteLine(resName);
             manager.SafeMode = false;
             manager.ReleaseAllResources();
             manager.Source = ResourceManagerSources.CompiledOnly;
-            Assert.Throws<InvalidOperationException>(() => manager.GetStream(resName, inv), Res.ResourcesNonStreamResourceWithType(resName, typeof(Bitmap)));
+#if NETCOREAPP2_0 || NETCOREAPP2_1
+            AssertThrows<SerializationException>(() => manager.GetStream(resName, inv), "Type \"System.Drawing.Bitmap\" does not have a special constructor to deserialize it as ISerializable.");
+#else
+            AssertThrows<InvalidOperationException>(() => manager.GetStream(resName, inv), Res.ResourcesNonStreamResourceWithType(resName, typeof(Bitmap)));
+#endif
             manager.Source = ResourceManagerSources.ResXOnly;
             AssertThrows<InvalidOperationException>(() => manager.GetStream(resName, inv), Res.ResourcesNonStreamResourceWithType(resName, typeof(Bitmap)));
 
@@ -538,16 +548,21 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
 
             //////////////////////////
 
-            // compiled framework: BinaryFormatter; compiled core/resx: TypeConverterArray
+            // compiled framework/core 2.x: BinaryFormatter; compiled core 3+/resx: TypeConverterArray
             resName = "TestImageEmbedded";
             Console.WriteLine(resName);
             manager.SafeMode = false;
             manager.ReleaseAllResources();
             manager.Source = ResourceManagerSources.CompiledOnly;
-            Assert.Throws<InvalidOperationException>(() => manager.GetStream(resName, inv), Res.ResourcesNonStreamResourceWithType(resName, typeof(Bitmap)));
+#if NETCOREAPP2_0 || NETCOREAPP2_1
+            AssertThrows<SerializationException>(() => manager.GetStream(resName, inv), "Type \"System.Drawing.Bitmap\" does not have a special constructor to deserialize it as ISerializable.");
+#else
+            AssertThrows<InvalidOperationException>(() => manager.GetStream(resName, inv), Res.ResourcesNonStreamResourceWithType(resName, typeof(Bitmap)));
+#endif
             manager.Source = ResourceManagerSources.ResXOnly;
             AssertThrows<InvalidOperationException>(() => manager.GetStream(resName, inv), Res.ResourcesNonStreamResourceWithType(resName, typeof(Bitmap)));
 
+#if NETCOREAPP3_0_OR_GREATER
             // but when SafeMode is true, the raw stream is returned
             manager.SafeMode = true;
             manager.ReleaseAllResources();
@@ -555,8 +570,8 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
             compiled = manager.GetStream(resName, inv)!;
             manager.Source = ResourceManagerSources.ResXOnly;
             resx = manager.GetStream(resName, inv)!;
-            if (TestedFramework != TargetFramework.NetFramework)
-                AssertItemsEqual(compiled.ToArray(), resx.ToArray());
+            AssertItemsEqual(compiled.ToArray(), resx.ToArray());
+#endif
         }
 
         [Test]

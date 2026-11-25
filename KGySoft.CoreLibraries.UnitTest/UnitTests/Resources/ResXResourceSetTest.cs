@@ -425,8 +425,8 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
             key = "TestPoint";
             Assert.AreSame(rs.GetObject(key), rs.GetObject(key));
 
-            // but unlike Color types (managed value type, contains a reference field)
-            key = "TestColorData";
+            // but unlike managed value types
+            key = "TestColorDataNotKnown"; // TestColorData would fail in .NET Framework where the ColorConverter returns the same instance for known colors
             Assert.AreNotSame(rs.GetObject(key), rs.GetObject(key));
         }
 

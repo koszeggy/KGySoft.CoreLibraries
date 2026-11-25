@@ -45,6 +45,9 @@ using NUnit.Framework;
 #if NETFRAMEWORK
 using ResXDataNode = KGySoft.Resources.ResXDataNode;
 #endif
+#if NET35
+using ResXResourceSet = KGySoft.Resources.ResXResourceSet;
+#endif
 
 #endregion
 
@@ -816,7 +819,11 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
             var rsEn = manager.GetResourceSet(en, false, false)!;
 
             Assert.IsInstanceOf<CompiledResourceSet>(rsInv);
+#if NET35 // .NET Runtime 2.x issue: satellite assembly is not loaded
+            Assert.IsInstanceOf<ResXResourceSet>(rsEn);
+#else
             Assert.IsInstanceOf<HybridResourceSet>(rsEn);
+#endif
 
             // Checking if all resources are merged
             Assert.AreEqual(rsInv.GetEnumerator().GetKeysEnumerator().Count(), rsEn.GetEnumerator().GetKeysEnumerator().Count());
@@ -827,7 +834,11 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
 #endif
 
             var rsEnExp = manager.GetExpandoResourceSet(en);
+#if NET35 // .NET Runtime 2.x issue: satellite assembly is not loaded
+            Assert.IsInstanceOf<ResXResourceSet>(rsEnExp);
+#else
             Assert.IsInstanceOf<HybridResourceSet>(rsEnExp);
+#endif
 
             // Saving in non-compatible format: known MemoryStream is saved in non-compatible format, BinaryFormatter payload does not change
             Console.WriteLine("Non-compatible format");
@@ -836,7 +847,7 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
             var node = (ResXDataNode)rsEnExp.GetObject(resMemoryStream)!;
             Assert.AreEqual(typeof(MemoryStream).FullName, node.TypeName);
             Assert.AreEqual(ResXCommon.ByteArraySerializedObjectMimeType, node.MimeType);
-#if !NETFRAMEWORK // in .NET Framework this is also a Stream
+#if NETCOREAPP3_0_OR_GREATER // in older targets BF-formatted embedded memory streams are compiled as simple Streams
             node = (ResXDataNode)rsEnExp.GetObject(resMemoryStreamEmbedded)!;
             Assert.IsNull(node.TypeName);
             Assert.AreEqual(ResXCommon.BinSerializedObjectMimeType, node.MimeType);

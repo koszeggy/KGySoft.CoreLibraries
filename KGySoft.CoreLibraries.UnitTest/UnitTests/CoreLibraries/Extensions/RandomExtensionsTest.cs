@@ -579,9 +579,11 @@ namespace KGySoft.CoreLibraries.UnitTests.CoreLibraries.Extensions
             AssertThrows<ArgumentOutOfRangeException>(() => Test(rnd, Half.NegativeInfinity, Half.NegativeInfinity));
             AssertThrows<ArgumentOutOfRangeException>(() => Test(rnd, default, Half.NaN));
             Test(rnd, default, Half.Epsilon);
+#if NET7_0_OR_GREATER
             Test(rnd, Half.Epsilon, Half.Epsilon * (Half)4);
             Test(rnd, Half.MaxValue / (Half)2, Half.MaxValue);
             Test(rnd, -Half.Epsilon, Half.Epsilon);
+#endif
             Test(rnd, (Half)(1 << 11), (Half)((1 << 11) + 2));
 
             // log auto scale

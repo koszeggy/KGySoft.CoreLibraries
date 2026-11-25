@@ -1438,6 +1438,9 @@ String</value>
   <data name="TestColorData" type="System.Drawing.Color, System.Drawing">
     <value>Red</value>
   </data>
+  <data name="TestColorDataNotKnown" type="System.Drawing.Color, System.Drawing">
+    <value>#FF112233</value>
+  </data>
   <metadata name="TestString">
     <value>MetaString</value>
   </metadata>

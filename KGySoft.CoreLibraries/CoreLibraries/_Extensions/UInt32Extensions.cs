@@ -51,8 +51,6 @@ namespace KGySoft.CoreLibraries
 #if NET6_0_OR_GREATER
             if (Lzcnt.IsSupported)
                 return BitOperations.IsPow2(value) ? value - 1 : UInt32.MaxValue >> (int)Lzcnt.LeadingZeroCount(value);
-#endif
-#if NET5_0_OR_GREATER
             if (ArmBase.IsSupported)
                 return BitOperations.IsPow2(value) ? value - 1 : UInt32.MaxValue >> ArmBase.LeadingZeroCount(value);
 #endif

@@ -242,9 +242,7 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
             var manager = new ResXResourceManager("TestResourceResX", enUS);
             var resName = "TestSound";
 
-#if !NETCOREAPP3_0 // .NET Core 3.0 bug: System.MissingMethodException : Constructor on type 'System.IO.MemoryStream' not found.
             AssertItemsEqual(refManager.GetStream(resName, inv).ToArray(), manager.GetStream(resName, inv).ToArray());
-#endif
             // even if CloneValues is true, GetObject returns a wrapper around the same buffer
             Assert.IsTrue(manager.CloneValues);
             Assert.AreNotSame(manager.GetObject(resName, inv), manager.GetObject(resName, inv));
@@ -449,21 +447,21 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
             }
 #endif
 
-            // stream embedded as binary.base64 (created by BinaryFormatter) // System Manager .NET Core 3.0+: Type 'System.IO.MemoryStream' in Assembly 'System.Private.CoreLib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e' is not marked as serializable.
+            // stream embedded as binary.base64 (created by BinaryFormatter)
             Console.WriteLine("TestSoundEmbedded");
             reference = refManager.GetObject("TestSoundEmbedded");
             check = manager.GetObject("TestSoundEmbedded");
-            Assert.IsInstanceOf<MemoryStream>(reference);
-            AssertItemsEqual(((MemoryStream)reference).ToArray(), ((MemoryStream)check).ToArray());
+            Assert.IsInstanceOf<Stream>(reference);
+            AssertItemsEqual(((Stream)reference).ToArray(), ((MemoryStream)check)!.ToArray());
 
-            // color embedded by type converter without <value> element // System manager .NET Core 2.x: System.NotSupportedException : Cannot read resources that depend on serialization.
+            // color embedded by type converter without <value> element
             Console.WriteLine("TestColorWithoutValue");
             check = manager.GetObject("TestColorWithoutValue");
             Assert.IsInstanceOf<Color>(check);
             reference = refManager.GetObject("TestColorWithoutValue");
             Assert.AreEqual(reference, check);
 
-            // color embedded by type converter with <value> element // System manager .NET Core 2.x: System.NotSupportedException : Cannot read resources that depend on serialization.
+            // color embedded by type converter with <value> element
             Console.WriteLine("TestColorData");
             check = manager.GetObject("TestColorData");
             Assert.IsInstanceOf<Color>(check);
@@ -680,7 +678,9 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
 
         private ResourceManager CreateResourceManager(string name, [CanBeNull]CultureInfo neutralLang = null)
         {
-            // NOTE: ResourceManager would throw exceptions in AOT mode for BinaryFormatter-serialized MemoryStream, so using our HRM in CompiledOnly mode as a reference instead
+            // NOTE: System ResourceManager would throw exceptions for any serialized resources in .NET Core 2.0.
+            // Starting with .NET Core 3.0 it handles more resources, but MemoryStream is not serializable anymore, so it fails for BF-serialized embedded MemoryStreams.
+            // And in AOT mode it fails for many non-primitive resource types, so using our HRM in CompiledOnly mode as a reference instead.
 #if NETCOREAPP
             var result = new HybridResourceManager(name, GetType().Assembly) { Source = ResourceManagerSources.CompiledOnly };
 #else

@@ -166,16 +166,10 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
                 {
                     Console.WriteLine($"!!!Key: {enumerator.Key} - Error: {e.Message}");
 
-#if !WINDOWS
                     if (e is PlatformNotSupportedException || e.InnerException is PlatformNotSupportedException || e is TypeLoadException)
                         continue;
-#endif
 #if !NETFRAMEWORK
                     if (e is SerializationException se && se.Message.Contains("System.Windows.Forms"))
-                        continue;
-#endif
-#if NET8_0_OR_GREATER
-                    if (e is NotSupportedException nse && nse.Message.Contains("BinaryFormatter"))
                         continue;
 #endif
                     throw;

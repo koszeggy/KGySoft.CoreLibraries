@@ -20,10 +20,8 @@ using System;
 using System.Numerics;
 #endif
 using System.Runtime.CompilerServices;
-#if NET5_0_OR_GREATER
-using System.Runtime.Intrinsics.Arm;
-#endif
 #if NET6_0_OR_GREATER
+using System.Runtime.Intrinsics.Arm;
 using System.Runtime.Intrinsics.X86;
 #endif
 using System.Security;
@@ -74,8 +72,6 @@ namespace KGySoft.CoreLibraries
 #if NET6_0_OR_GREATER
             if (Lzcnt.X64.IsSupported)
                 return BitOperations.IsPow2(value) ? value - 1 : UInt64.MaxValue >> (int)Lzcnt.X64.LeadingZeroCount(value);
-#endif
-#if NET5_0_OR_GREATER
             if (ArmBase.Arm64.IsSupported)
                 return BitOperations.IsPow2(value) ? value - 1 : UInt64.MaxValue >> ArmBase.Arm64.LeadingZeroCount(value);
 #endif
