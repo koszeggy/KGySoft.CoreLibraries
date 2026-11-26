@@ -346,61 +346,67 @@ namespace KGySoft.Resources
             /// Indicates that the <see cref="cachedValue"/> can be returned even when the <see cref="ResXDataNode.GetValueInternal"/> method (called from a resource set) requests a clone.
             /// Set for strings, primitive types, unmanaged value types and runtime types.
             /// </summary>
-            NotCloned = 1 << 1,
+            IsCached = 1 << 1,
 
             /// <summary>
-            /// Indicates that the resource is directly created by the user from an object instance, so the public <see cref="GetValue"/>[Safe] methods must return the <see cref="cachedValue"/>, regardless the <see cref="NotCloned"/> flag.
+            /// The opposite of <see cref="IsCached"/>: Indicates that the resource needs to be cloned. This flag coexists with <see cref="IsCached"/> to avoid calling <see cref="TypeExtensions.CanOmitCloning"/> repeatedly in <see cref="GetValueInternal"/>.
+            /// Even if this flag is set, <see cref="cachedValue"/> can be set for user resources, or when <c>cloneValue</c> is <see langword="false"/> in <see cref="GetValueInternal"/>.
             /// </summary>
-            UserResource = 1 << 2,
+            IsCloned = 1 << 2,
+
+            /// <summary>
+            /// Indicates that the resource is directly created by the user from an object instance, so the public <see cref="GetValue"/>[Safe] methods must return the <see cref="cachedValue"/>,regardless the <see cref="IsCloned"/> flag.
+            /// </summary>
+            UserResource = 1 << 3,
 
             /// <summary>
             /// Indicates that a DataNodeInfo cannot be generated. Relevant for safe mode operations that are not expected to fail.
             /// </summary>
-            GenerateNodeInfoError = 1 << 3,
+            GenerateNodeInfoError = 1 << 4,
 
             // The possible types of the cachedRawData field
             
             /// <summary>
             /// Byte array. Can also be changed from other types after deserialization, though that is not expected.
             /// </summary>
-            ByteArray = 1 << 4,
+            ByteArray = 1 << 5,
 
             /// <summary>
             /// Memory stream. Initialized as such directly only from object, file ref or compiled resource,
             /// but can be changed from other types after deserializing. Embedding a resource as memory stream is not supported officially.
             /// </summary>
-            MemoryStream = 2 << 4,
+            MemoryStream = 2 << 5,
 
             /// <summary>
             /// Binary formatter payload. Only as embedded. If the deserialized object is actually a byte array or memory stream, we can switch the type.
             /// </summary>
-            BinaryFormatterStream = 3 << 4,
+            BinaryFormatterStream = 3 << 5,
 
             /// <summary>
             /// Officially only for embedded resources, while file refs for the same types require a stream ctor.
             /// We support both for embedded resources, this type just means that a type converter is preferred, but we can switch.
             /// </summary>
-            TypeConverterArray = 4 << 4,
+            TypeConverterArray = 4 << 5,
 
             /// <summary>
             /// Officially only for file refs. When converting a file ref to an embedded resource, we keep this RawDataType as a preference,
             /// but if no such ctor is found, supporting type converter with byte[], too.
             /// </summary>
-            StreamCtor = 5 << 4,
+            StreamCtor = 5 << 5,
 
             /// <summary>
             /// Only in non-compatible mode, only as embedded.
             /// </summary>
-            BinarySerializationFormatterStream = 6 << 4,
+            BinarySerializationFormatterStream = 6 << 5,
 
 #if NETFRAMEWORK
             /// <summary>
             /// .NET Framework only, maintained for compatibility with System.Resources.ResXDataNode.
             /// </summary>
-            SoapFormatterStream = 7 << 4,
+            SoapFormatterStream = 7 << 5,
 #endif
 
-            RawDataTypeMask = 0b111 << 4
+            RawDataTypeMask = 0b111 << 5
         }
 
         #endregion
@@ -693,10 +699,16 @@ namespace KGySoft.Resources
             set => state = value ? state | BitFields.AqnValid : state & ~BitFields.AqnValid;
         }
 
-        private bool NotCloned
+        private bool IsCached
         {
-            get => (state & BitFields.NotCloned) != 0;
-            set => state = value ? state | BitFields.NotCloned : state & ~BitFields.NotCloned;
+            get => (state & BitFields.IsCached) != 0;
+            set => state = value ? state | BitFields.IsCached : state & ~BitFields.IsCached;
+        }
+
+        private bool IsCloned
+        {
+            get => (state & BitFields.IsCloned) != 0;
+            set => state = value ? state | BitFields.IsCloned : state & ~BitFields.IsCloned;
         }
 
         private bool UserResource
@@ -764,7 +776,7 @@ namespace KGySoft.Resources
             if (value is string str)
             {
                 cachedValue = str;
-                state = BitFields.NotCloned;
+                state = BitFields.IsCached;
                 return;
             }
 
@@ -779,6 +791,7 @@ namespace KGySoft.Resources
             if (value is null)
             {
                 cachedValue = ResXNullRef.Value;
+                state = BitFields.IsCached;
                 return;
             }
 
@@ -805,10 +818,10 @@ namespace KGySoft.Resources
                 {
                     // though as a user resource GetValue will directly return cachedValue, this helps when calling GetValueInternal/TryGetMemoryStreamDirect from a resource set
                     cachedRawData = buf;
-                    state = BitFields.MemoryStream | BitFields.UserResource;
+                    state = BitFields.MemoryStream;
                 }
 
-                UserResource = true;
+                state |= BitFields.UserResource | BitFields.IsCloned;
                 return;
             }
 
@@ -819,7 +832,7 @@ namespace KGySoft.Resources
             {
                 // though as a user resource, GetValue will directly return cachedValue, this helps if calling GetValueInternal/TryGetMemoryStreamDirect from a resource set
                 cachedValue = cachedRawData = bytes;
-                state = BitFields.ByteArray | BitFields.UserResource;
+                state = BitFields.ByteArray | BitFields.UserResource | BitFields.IsCloned;
                 return;
             }
 
@@ -849,7 +862,7 @@ namespace KGySoft.Resources
             // other value
             cachedValue = value;
             UserResource = true;
-            NotCloned = type.CanOmitCloning();
+            EnsureIsCached(value);
         }
 
         /// <summary>
@@ -892,7 +905,7 @@ namespace KGySoft.Resources
 
             this.name = name;
             cachedValue = value is null ? ResXNullRef.Value : value;
-            NotCloned = value is not null;
+            state = BitFields.IsCached;
         }
 
         #endregion
@@ -915,20 +928,7 @@ namespace KGySoft.Resources
 
         #region Private Constructors
 
-        [RequiresDynamicCode("GetDataNodeInfo, when binary serialization is required")]
-        [RequiresUnreferencedCode("GetDataNodeInfo, when both nodeInfo and fileRef are null in other")]
-        private ResXDataNode(ResXDataNode other)
-        {
-            name = other.name;
-            comment = other.comment;
-            fileRefBasePath = other.fileRefBasePath;
-            fileRef = other.FileRef;
-            cachedRawData = other.cachedRawData;
-            assemblyQualifiedName = other.assemblyQualifiedName;
-            state = other.state;
-            nodeInfo = other.nodeInfo?.Clone();
-            cachedValue = NotCloned || UserResource ? other.cachedValue : null;
-        }
+        private ResXDataNode(ResXDataNode other) => InitFrom(other);
 
         #endregion
 
@@ -1234,12 +1234,6 @@ namespace KGySoft.Resources
         /// A new <see cref="ResXDataNode"/> instance that is a copy of this instance.
         /// </returns>
         /// <exception cref="NotImplementedException"></exception>
-        [RequiresDynamicCode(ResXCommon.RequiresDynamicCodeMessage + " It matters only when the raw XML content is not available (newly added resource or cleanup after getting the value), and (re)generating it needs binary serialization.")]
-        [RequiresUnreferencedCode(ResXCommon.RequiresUnreferencedCodeMessage + " It matters only when the raw XML content is not available (newly added resource or cleanup after getting the value).")]
-        [UnconditionalSuppressMessage("TrimAnalysis", "IL2046:RequiresUnreferencedCodeMismatch", Justification = "Regardless of the interface, it needs [RequiresUnreferencedCode]. " +
-            "However, it matters only when cloning an instance without XML info and (re)generating it needs a type resolver or serialization.")]
-        [UnconditionalSuppressMessage("TrimAnalysis", "IL3051:RequiresDynamicCodeMismatch", Justification = "Regardless of the interface, it needs [RequiresDynamicCode]. " +
-            "However, it matters only when cloning an instance without XML info and (re)generating it needs binary serialization in non-compatible format.")]
         public object Clone() => new ResXDataNode(this);
 
         #endregion
@@ -1257,7 +1251,7 @@ namespace KGySoft.Resources
                 return null;
 
             // from this path we never return a cached MemoryStream (cachedValue can be a MemoryStream when UserResource is true)
-            if (NotCloned || !cloneValue && cachedValue != null && cachedValue is not MemoryStream)
+            if (IsCached || !cloneValue && cachedValue != null && cachedValue is not MemoryStream)
                 return cachedValue;
 
             if (!isString)
@@ -1450,9 +1444,9 @@ namespace KGySoft.Resources
             else
             {
                 // taking the cached instance only if it is not needed to be cloned, or when there is no other data to generate the (changed) node data
-                object? instance = NotCloned ? cachedValue : null;
+                object? instance = IsCached ? cachedValue : null;
                 Debug.Assert(cachedValue != null || nodeInfo != null || cachedRawData != null, "No data to create the DataNodeInfo from");
-                Debug.Assert(cachedValue == null || cachedValue.GetType().CanOmitCloning() == NotCloned, "NotCloned is set incorrectly");
+                Debug.Assert(cachedValue == null || (IsCached ^ IsCloned) && (cachedValue is ResXNullRef || cachedValue.GetType().CanOmitCloning() == IsCached), "IsCached/IsCloned is set incorrectly");
                 if (instance == null)
                 {
                     if (cachedRawData != null)
@@ -1462,9 +1456,9 @@ namespace KGySoft.Resources
                         RawDataType = rawDataType;
                     }
                     else
-                        instance = nodeInfo == null ? cachedValue : NodeInfoToObject(null, safeMode, null);
+                        instance = nodeInfo == null ? cachedValue! : NodeInfoToObject(null, safeMode, null);
 
-                    if (NotCloned)
+                    if (EnsureIsCached(instance))
                         cachedValue = instance;
                 }
 
@@ -1483,7 +1477,15 @@ namespace KGySoft.Resources
         private void InitFromWinForms(object other)
         {
             cachedValue = Accessors.ResXDataNode_GetValue(other);
-            NotCloned = cachedValue?.GetType().CanOmitCloning() == true;
+            bool? isCached = cachedValue?.GetType().CanOmitCloning();
+            if (isCached.HasValue)
+            {
+                if (isCached.Value)
+                    IsCached = true;
+                else
+                    IsCloned = true;
+            }
+
             comment = Accessors.ResXDataNode_GetComment(other);
             object? fileRefWinForms = Accessors.ResXDataNode_GetFileRef(other);
             if (fileRefWinForms != null)
@@ -1500,15 +1502,15 @@ namespace KGySoft.Resources
 
         private void InitFrom(ResXDataNode other)
         {
-            cachedValue = other.UserResource || other.NotCloned ? other.cachedValue : null;
+            name = other.name;
+            comment = other.comment;
+            fileRefBasePath = other.fileRefBasePath;
+            fileRef = other.FileRef;
+            cachedRawData = other.cachedRawData;
             assemblyQualifiedName = other.assemblyQualifiedName;
             state = other.state;
-            comment = other.comment;
-            cachedRawData = other.cachedRawData;
-            if (other.fileRef != null)
-                fileRef = other.fileRef;
-            if (other.nodeInfo != null)
-                nodeInfo = other.nodeInfo.Clone();
+            nodeInfo = other.nodeInfo?.Clone();
+            cachedValue = IsCached || UserResource || other is { fileRef: null, cachedRawData: null, nodeInfo: null } ? other.cachedValue : null;
         }
 
         private void InitFileRef(string? basePath)
@@ -1526,16 +1528,26 @@ namespace KGySoft.Resources
             {
                 case ResourceTypeCode.Null:
                     cachedValue = ResXNullRef.Value;
+                    state = BitFields.IsCached;
                     return;
 
                 // it is safe to deserialize the value
-                case >= ResourceTypeCode.String and <= ResourceTypeCode.TimeSpan or ResourceTypeCode.ByteArray:
+                case >= ResourceTypeCode.String and <= ResourceTypeCode.TimeSpan:
                     cachedValue = compiledRes.GetValue();
-                    NotCloned = compiledRes.TypeCode != ResourceTypeCode.ByteArray;
+                    state = BitFields.IsCached;
                     return;
 
+                // byte array: caching the raw data directly
+                case ResourceTypeCode.ByteArray:
+                    cachedValue = cachedRawData = (byte[])compiledRes.GetValue()!;
+                    state = BitFields.IsCloned | BitFields.ByteArray;
+                    return;
+
+                // stream: unlike a byte array, not caching the raw data yet to avoid a possible extra byte[] allocation for UnmanagedMemoryStreams,
+                // but as we set IsCloned instead of IsCached, the cached value will not be returned unless cloneValue is false in DoGetValue
                 case ResourceTypeCode.Stream:
                     cachedValue = compiledRes.GetRawData().AsMemoryStream() ?? Throw.InvalidOperationException<MemoryStream>(Res.InternalError("Unexpected stream type from CompiledResourceSet.GetRawData"));
+                    state = BitFields.IsCloned;
                     return;
 
                 case ResourceTypeCode.UserType:
@@ -1548,22 +1560,32 @@ namespace KGySoft.Resources
             }
 
             // If we are here, the resource type is potentially malicious. We must do the conversion without deserializing the resource.
-            Stream rawData = compiledRes.GetRawData();
-            nodeInfo = new DataNodeInfo
+            byte[] rawData = compiledRes.GetRawData().ToArray();
+            if (compiledRes.Format == CompiledResourceFormat.TypeConverterString
+                // Special handling for byte[], if no assembly alias was specified in the .resx file, so the compiler created a TypeConverterString entry for it
+                && !Reflector.ByteArrayType.MatchesName(compiledRes.TypeName))
             {
-                Name = Name,
-                ValueData = compiledRes.Format == CompiledResourceFormat.TypeConverterString
-                    ? Encoding.UTF8.GetString(rawData.ToArray())
-                    : ResXCommon.ToBase64(rawData.ToArray()),
-                TypeName = compiledRes.Format == CompiledResourceFormat.BinaryFormatter ? null : compiledRes.TypeName,
-                MimeType = compiledRes.Format switch
+                nodeInfo = new DataNodeInfo
                 {
-                    CompiledResourceFormat.BinaryFormatter => ResXCommon.BinSerializedObjectMimeType,
-                    CompiledResourceFormat.TypeConverterByteArray or CompiledResourceFormat.StreamConstructor => ResXCommon.ByteArraySerializedObjectMimeType,
-                    _ => null
-                }
+                    Name = Name,
+                    ValueData = Encoding.UTF8.GetString(rawData),
+                    TypeName = compiledRes.TypeName,
+                    CompatibleFormat = true
+                };
+
+                return;
+            }
+
+            cachedRawData = rawData;
+            RawDataType = compiledRes.Format switch
+            {
+                CompiledResourceFormat.BinaryFormatter => BitFields.BinaryFormatterStream,
+                CompiledResourceFormat.TypeConverterByteArray => BitFields.TypeConverterArray,
+                CompiledResourceFormat.StreamConstructor => BitFields.StreamCtor,
+                CompiledResourceFormat.TypeConverterString => BitFields.ByteArray, // see the special handling above - could also set IsCloned, but will be set on next DoGetValue
+                _ => Throw.InvalidOperationException<BitFields>(Res.InternalError($"Unexpected compiled resource format: {compiledRes.Format}"))
             };
-            nodeInfo.DetectCompatibleFormat(); // normally should be true for compiled resources, but we handle embedded MemoryStream in CompiledResourceItem
+            assemblyQualifiedName = compiledRes.Format == CompiledResourceFormat.BinaryFormatter ? null : compiledRes.TypeName;
         }
 
         /// <summary>
@@ -1864,19 +1886,22 @@ namespace KGySoft.Resources
 
             // Returning the cached instance if the type does not need cloning, or when the call is from this class' GetValue[Safe],
             // and the resource was created by the user (instead of by parsing a .resx file).
-            bool notCloned = NotCloned;
+            bool isCached = IsCached;
+            Debug.Assert(cachedValue is null || (isCached ^ IsCloned), "If cachedValue is set, IsCached/IsCloned is expected to be initialized");
+
+            // Here we have a cached value. Either because IsCached is set, or because this is a user created resource, or because cloneValue was false in a previous call.
             if (cachedValue is object obj)
             {
-                // here we can even return a non-cloned MemoryStream if that was a user resource, and the call if from the public GetValue[Safe] methods
-                if (notCloned || cloneValue == null && UserResource || obj is ResXNullRef)
+                // here we can even return a non-cloned MemoryStream if that was a user resource, and the call is from the public GetValue[Safe] methods off this class
+                if (isCached || cloneValue == null && UserResource)
                     result = obj;
-                // if cloning is explicitly disabled (in a resource set/manager), we return the cached non-MS instance
+                // if cloning is explicitly disabled (calling from a resource set/manager), we return the forcibly cached non-MS instance
                 else if (cloneValue == false && obj is not MemoryStream)
                     result = obj;
                 else
                 {
                     // Here cloning is needed, and we have a cached instance that we cannot return: if we don't have a nodeInfo, trying to generate the byte[] cache from the cached instance
-                    if (cachedRawData == null && nodeInfo == null && fileRef == null)
+                    if (cachedRawData == null && nodeInfo == null)
                         EnsureCachedRawData();
 
                     // Failed to create the raw data, so we cannot create a clone. As a fallback, returning the cached instance, because it is not expected from GetValue
@@ -1929,27 +1954,21 @@ namespace KGySoft.Resources
                 }
 
                 // caching when allowed or forced, and the result is not a memory stream
-                if (cachedValue == null && result is not MemoryStream)
-                {
-                    notCloned |= result.GetType().CanOmitCloning();
-                    if (notCloned || cloneValue == false)
-                    {
-                        cachedValue = result;
-                        if (notCloned)
-                            NotCloned = true;
-                    }
-                }
+                if (cachedValue == null && ((isCached = EnsureIsCached(result)) || cloneValue == false) && result is not MemoryStream)
+                    cachedValue = result;
             }
 
-            // cleaning up only if the type does not need cloning, or when we have the raw data bytes cache
-            if (cleanupRawData && (notCloned || cachedRawData != null))
+            // cleaning up only if the type does not need cloning (can be cached), or when we have the raw data bytes cache
+            if (cleanupRawData && (isCached || cachedRawData != null))
             {
-                name ??= nodeInfo?.Name;
-                comment ??= nodeInfo?.Comment;
-                nodeInfo = null;
+                if (nodeInfo != null)
+                {
+                    name ??= nodeInfo.Name;
+                    comment ??= nodeInfo.Comment;
+                    nodeInfo = null;
+                }
 
-                // preserving the raw bytes if the type requires cloning
-                if (notCloned)
+                if (cachedRawData != null && isCached)
                 {
                     cachedRawData = null;
                     RawDataType = BitFields.None;
@@ -1960,11 +1979,25 @@ namespace KGySoft.Resources
             // Setting it also when the value is not cached, so a possible next save will know the type even after a cleanup.
             if (!AqnValid && (assemblyQualifiedName is not null || cachedValue is null))
             {
-                assemblyQualifiedName = result!.GetType().AssemblyQualifiedName;
+                assemblyQualifiedName = result.GetType().AssemblyQualifiedName;
                 AqnValid = true;
             }
 
             return result is ResXNullRef ? null : result;
+        }
+
+        private bool EnsureIsCached(object obj)
+        {
+            bool isCached = IsCached;
+            if (!isCached && !IsCloned)
+            {
+                if (obj.GetType().CanOmitCloning())
+                    IsCached = isCached = true;
+                else
+                    IsCloned = true;
+            }
+
+            return isCached;
         }
 
         private void EnsureCachedRawData()
