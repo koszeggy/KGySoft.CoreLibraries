@@ -338,75 +338,70 @@ namespace KGySoft.Resources
             None = 0,
 
             /// <summary>
-            /// Indicates if the <see cref="assemblyQualifiedName"/> is from a real type. It is cleared if the <see cref="assemblyQualifiedName"/> is created from a string or is FileRef.
-            /// </summary>
-            AqnValid = 1,
-
-            /// <summary>
             /// Indicates that the <see cref="cachedValue"/> can be returned even when the <see cref="ResXDataNode.GetValueInternal"/> method (called from a resource set) requests a clone.
             /// Set for strings, primitive types, unmanaged value types and runtime types.
             /// </summary>
-            IsCached = 1 << 1,
+            IsCached = 1,
 
             /// <summary>
             /// The opposite of <see cref="IsCached"/>: Indicates that the resource needs to be cloned. This flag coexists with <see cref="IsCached"/> to avoid calling <see cref="TypeExtensions.CanOmitCloning"/> repeatedly in <see cref="GetValueInternal"/>.
             /// Even if this flag is set, <see cref="cachedValue"/> can be set for user resources, or when <c>cloneValue</c> is <see langword="false"/> in <see cref="GetValueInternal"/>.
             /// </summary>
-            IsCloned = 1 << 2,
+            IsCloned = 1 << 1,
 
             /// <summary>
             /// Indicates that the resource is directly created by the user from an object instance, so the public <see cref="GetValue"/>[Safe] methods must return the <see cref="cachedValue"/>,regardless the <see cref="IsCloned"/> flag.
             /// </summary>
-            UserResource = 1 << 3,
+            UserResource = 1 << 2,
 
             /// <summary>
             /// Indicates that a DataNodeInfo cannot be generated. Relevant for safe mode operations that are not expected to fail.
             /// </summary>
-            GenerateNodeInfoError = 1 << 4,
+            GenerateNodeInfoError = 1 << 3,
 
             // The possible types of the cachedRawData field
             
             /// <summary>
             /// Byte array. Can also be changed from other types after deserialization, though that is not expected.
             /// </summary>
-            ByteArray = 1 << 5,
+            ByteArray = 1 << 4,
 
             /// <summary>
             /// Memory stream. Initialized as such directly only from object, file ref or compiled resource,
             /// but can be changed from other types after deserializing. Embedding a resource as memory stream is not supported officially.
             /// </summary>
-            MemoryStream = 2 << 5,
+            MemoryStream = 2 << 4,
 
             /// <summary>
             /// Binary formatter payload. Only as embedded. If the deserialized object is actually a byte array or memory stream, we can switch the type.
             /// </summary>
-            BinaryFormatterStream = 3 << 5,
+            BinaryFormatterStream = 3 << 4,
 
             /// <summary>
             /// Officially only for embedded resources, while file refs for the same types require a stream ctor.
             /// We support both for embedded resources, this type just means that a type converter is preferred, but we can switch.
             /// </summary>
-            TypeConverterArray = 4 << 5,
+            TypeConverterArray = 4 << 4,
 
             /// <summary>
             /// Officially only for file refs. When converting a file ref to an embedded resource, we keep this RawDataType as a preference,
             /// but if no such ctor is found, supporting type converter with byte[], too.
             /// </summary>
-            StreamCtor = 5 << 5,
+            StreamCtor = 5 << 4,
 
             /// <summary>
             /// Only in non-compatible mode, only as embedded.
             /// </summary>
-            BinarySerializationFormatterStream = 6 << 5,
+            BinarySerializationFormatterStream = 6 << 4,
 
 #if NETFRAMEWORK
             /// <summary>
             /// .NET Framework only, maintained for compatibility with System.Resources.ResXDataNode.
             /// </summary>
-            SoapFormatterStream = 7 << 5,
+            SoapFormatterStream = 7 << 4,
 #endif
 
-            RawDataTypeMask = 0b111 << 5
+            RawDataTypeMask = 0b111 << 4
         }
 
         #endregion
@@ -555,21 +550,22 @@ namespace KGySoft.Resources
         private string? comment;
         private string? fileRefBasePath;
 
-        // In a valid ResXDataNode at least one of these must have a value:
-        private object? cachedValue;
-        private DataNodeInfo? nodeInfo;
-        private ResXFileRef? fileRef;
-
         /// <summary>
-        /// The cached assembly qualified name of the value. For FileRef it is initialized as FileRef and once the value
-        /// is retrieved it returns the real type of the value.
+        /// The cached assembly qualified name of the value. For FileRef it is initialized as ResXFileRef.
+        /// Util cachedType is set, it may not be valid, or may contain an incorrect assembly identity.
         /// </summary>
         private string? assemblyQualifiedName;
 
         /// <summary>
-        /// The cached bytes for base64 encoded values or for file references.
+        /// Set when the resource type is certain. Note that cachedValue remains null for non-cached resources. Once set, a non-null AQN is always valid.
         /// </summary>
-        private byte[]? cachedRawData;
+        private Type? cachedType;
+
+        // In a valid ResXDataNode at least one of these must have a value:
+        private object? cachedValue;
+        private DataNodeInfo? nodeInfo;
+        private ResXFileRef? fileRef;
+        private byte[]? cachedRawData; // The cached bytes for base64 encoded values or for file references.
 
         private BitFields state;
 
@@ -641,11 +637,16 @@ namespace KGySoft.Resources
 
         internal object? ValueInternal => cachedValue;
 
+        #endregion
+
+        #region Private Properties
+
         /// <summary>
         /// Gets the assembly qualified name of the node, or null, if type cannot be determined until it's deserialized.
+        /// The returned value can be considered valid when <see cref="cachedType"/> is also set.
         /// </summary>
         [DebuggerBrowsable(DebuggerBrowsableState.Never)] // preventing it from evaluation while debugging
-        internal string? AssemblyQualifiedName
+        private string? AssemblyQualifiedName
         {
             get
             {
@@ -653,21 +654,20 @@ namespace KGySoft.Resources
                     return assemblyQualifiedName;
 
                 if (cachedValue != null)
-                {
                     // not allowing derived memory stream types
-                    assemblyQualifiedName = (cachedValue is MemoryStream ? typeof(MemoryStream) : cachedValue.GetType()).AssemblyQualifiedName;
-                    AqnValid = true;
-                }
+                    cachedType ??= cachedValue is MemoryStream ? typeof(MemoryStream) : cachedValue.GetType();
+
+                if (cachedType != null)
+                    assemblyQualifiedName = cachedType.AssemblyQualifiedName;
                 else if (nodeInfo != null)
                 {
                     // if FileRef is not null and there is a nodeInfo, this property returns the AQN of the FileRef type,
                     // which is alright and is required in InitFileRef
-                    AqnValid = false;
                     if (nodeInfo.AssemblyAliasValue == null)
-                        assemblyQualifiedName = GetTypeName(nodeInfo);
+                        assemblyQualifiedName = nodeInfo.GetTypeName();
                     else
                     {
-                        string? fullName = GetTypeName(nodeInfo);
+                        string? fullName = nodeInfo.GetTypeName();
                         if (fullName == null)
                             return null;
                         int genericEnd = fullName.LastIndexOf(']');
@@ -680,23 +680,10 @@ namespace KGySoft.Resources
                     }
                 }
                 else if (fileRef != null)
-                {
-                    AqnValid = false;
-                    assemblyQualifiedName = fileRef!.TypeName;
-                }
+                    assemblyQualifiedName = fileRef.TypeName;
 
                 return assemblyQualifiedName;
             }
-        }
-
-        #endregion
-
-        #region Private Properties
-
-        private bool AqnValid
-        {
-            get => (state & BitFields.AqnValid) != 0;
-            set => state = value ? state | BitFields.AqnValid : state & ~BitFields.AqnValid;
         }
 
         private bool IsCached
@@ -776,6 +763,7 @@ namespace KGySoft.Resources
             if (value is string str)
             {
                 cachedValue = str;
+                cachedType = Reflector.StringType;
                 state = BitFields.IsCached;
                 return;
             }
@@ -791,6 +779,7 @@ namespace KGySoft.Resources
             if (value is null)
             {
                 cachedValue = ResXNullRef.Value;
+                cachedType = typeof(ResXNullRef);
                 state = BitFields.IsCached;
                 return;
             }
@@ -814,6 +803,7 @@ namespace KGySoft.Resources
             {
                 MemoryStream? ms = stream.AsMemoryStream();
                 cachedValue = ms ?? stream;
+                cachedType = typeof(MemoryStream); // even if it has a derived type
                 if (ms?.TryGetInternalBuffer() is byte[] buf)
                 {
                     // though as a user resource GetValue will directly return cachedValue, this helps when calling GetValueInternal/TryGetMemoryStreamDirect from a resource set
@@ -832,6 +822,7 @@ namespace KGySoft.Resources
             {
                 // though as a user resource, GetValue will directly return cachedValue, this helps if calling GetValueInternal/TryGetMemoryStreamDirect from a resource set
                 cachedValue = cachedRawData = bytes;
+                cachedType = Reflector.ByteArrayType;
                 state = BitFields.ByteArray | BitFields.UserResource | BitFields.IsCloned;
                 return;
             }
@@ -854,11 +845,8 @@ namespace KGySoft.Resources
                     return;
                 }
             }
-
-            // just a small optimization if we already obtained the AQN - not a big deal for other targets if it's not initialized
-            assemblyQualifiedName = typeName;
-            AqnValid = typeName is not null;
 #endif
+
             // other value
             cachedValue = value;
             UserResource = true;
@@ -905,6 +893,7 @@ namespace KGySoft.Resources
 
             this.name = name;
             cachedValue = value is null ? ResXNullRef.Value : value;
+            cachedType = cachedValue.GetType();
             state = BitFields.IsCached;
         }
 
@@ -937,24 +926,6 @@ namespace KGySoft.Resources
         #region Methods
 
         #region Static Methods
-
-        /// <summary>
-        /// Gets the type name stored in the node or string, which is the default type.
-        /// </summary>
-        private static string? GetTypeName(DataNodeInfo nodeInfo)
-        {
-            if (nodeInfo.TypeName != null)
-                return nodeInfo.TypeName;
-
-            // occurs when there is no <value> element in the .resx
-            if (nodeInfo.ValueData == null)
-                return typeof(ResXNullRef).AssemblyQualifiedName;
-
-            if (nodeInfo.MimeType == null)
-                return Reflector.StringType.AssemblyQualifiedName;
-
-            return null;
-        }
 
         private static bool IsFileRef(string? assemblyQualifiedName)
         {
@@ -1411,7 +1382,7 @@ namespace KGySoft.Resources
             // if we don't have a DataNodeInfo it could be either a direct object OR a FileRef
             if (fileRef != null)
             {
-                // from fileRef
+                // from fileRef - if cachedType is null, clearing the possible non-valid cached AQN, which may change between [non-]compatible file refs
                 result.ValueData = fileRef.ToString();
                 result.MimeType = null;
                 result.CompatibleFormat = compatibleFormat.GetValueOrDefault();
@@ -1421,16 +1392,16 @@ namespace KGySoft.Resources
                     {
                         result.TypeName = CompatibleFileRefTypeName;
                         result.AssemblyAliasValue = null;
-                        AqnValid = false;
-                        assemblyQualifiedName = null;
+                        if (cachedType == null)
+                            assemblyQualifiedName = null;
                     }
                 }
                 else if (String.IsNullOrEmpty(result.TypeName) || !result.TypeName!.StartsWith(ResXCommon.ResXFileRefNameKGySoft, StringComparison.Ordinal))
                 {
                     result.TypeName = ResXCommon.GetAssemblyQualifiedName(typeof(ResXFileRef), typeNameConverter, compatibleFormat.GetValueOrDefault());
                     result.AssemblyAliasValue = null;
-                    AqnValid = false;
-                    assemblyQualifiedName = null;
+                    if (cachedType == null)
+                        assemblyQualifiedName = null;
                 }
             }
             // generating the node info from existing binary raw data (if not compatible format is requested for a MemoryStream or KGy SOFT formatted object)
@@ -1477,15 +1448,6 @@ namespace KGySoft.Resources
         private void InitFromWinForms(object other)
         {
             cachedValue = Accessors.ResXDataNode_GetValue(other);
-            bool? isCached = cachedValue?.GetType().CanOmitCloning();
-            if (isCached.HasValue)
-            {
-                if (isCached.Value)
-                    IsCached = true;
-                else
-                    IsCloned = true;
-            }
-
             comment = Accessors.ResXDataNode_GetComment(other);
             object? fileRefWinForms = Accessors.ResXDataNode_GetFileRef(other);
             if (fileRefWinForms != null)
@@ -1497,6 +1459,15 @@ namespace KGySoft.Resources
             // the WinForms version uses simply null instead of ResXNullRef
             if (cachedValue == null && fileRef == null && nodeInfo == null)
                 cachedValue = ResXNullRef.Value;
+
+            if (cachedValue == null)
+                return;
+
+            cachedType = cachedValue.GetType();
+            if (cachedType.CanOmitCloning())
+                IsCached = true;
+            else
+                IsCloned = true;
         }
 #endif
 
@@ -1507,6 +1478,7 @@ namespace KGySoft.Resources
             fileRefBasePath = other.fileRefBasePath;
             fileRef = other.FileRef;
             cachedRawData = other.cachedRawData;
+            cachedType = other.cachedType;
             assemblyQualifiedName = other.assemblyQualifiedName;
             state = other.state;
             nodeInfo = other.nodeInfo?.Clone();
@@ -1528,18 +1500,21 @@ namespace KGySoft.Resources
             {
                 case ResourceTypeCode.Null:
                     cachedValue = ResXNullRef.Value;
+                    cachedType = typeof(ResXNullRef);
                     state = BitFields.IsCached;
                     return;
 
                 // it is safe to deserialize the value
                 case >= ResourceTypeCode.String and <= ResourceTypeCode.TimeSpan:
                     cachedValue = compiledRes.GetValue();
+                    cachedType = cachedValue!.GetType();
                     state = BitFields.IsCached;
                     return;
 
                 // byte array: caching the raw data directly
                 case ResourceTypeCode.ByteArray:
                     cachedValue = cachedRawData = (byte[])compiledRes.GetValue()!;
+                    cachedType = Reflector.ByteArrayType;
                     state = BitFields.IsCloned | BitFields.ByteArray;
                     return;
 
@@ -1547,6 +1522,7 @@ namespace KGySoft.Resources
                 // but as we set IsCloned instead of IsCached, the cached value will not be returned unless cloneValue is false in DoGetValue
                 case ResourceTypeCode.Stream:
                     cachedValue = compiledRes.GetRawData().AsMemoryStream() ?? Throw.InvalidOperationException<MemoryStream>(Res.InternalError("Unexpected stream type from CompiledResourceSet.GetRawData"));
+                    cachedType = typeof(MemoryStream);
                     state = BitFields.IsCloned;
                     return;
 
@@ -1882,6 +1858,10 @@ namespace KGySoft.Resources
         [RequiresUnreferencedCode("fileRef.GetValue, NodeInfoToObject")]
         private object? DoGetValue(ITypeResolutionService? typeResolver, string? basePath, bool cleanupRawData, bool safeMode, bool? cloneValue, Type? expectedType = null)
         {
+            // shortcut for strings
+            if (cachedValue is string str && (!cleanupRawData || nodeInfo == null))
+                return str;
+
             object? result = null;
 
             // Returning the cached instance if the type does not need cloning, or when the call is from this class' GetValue[Safe],
@@ -1892,6 +1872,8 @@ namespace KGySoft.Resources
             // Here we have a cached value. Either because IsCached is set, or because this is a user created resource, or because cloneValue was false in a previous call.
             if (cachedValue is object obj)
             {
+                Debug.Assert(cachedType is not null, "cachedType should be set along with the result");
+
                 // here we can even return a non-cloned MemoryStream if that was a user resource, and the call is from the public GetValue[Safe] methods off this class
                 if (isCached || cloneValue == null && UserResource)
                     result = obj;
@@ -1959,6 +1941,7 @@ namespace KGySoft.Resources
             }
 
             // cleaning up only if the type does not need cloning (can be cached), or when we have the raw data bytes cache
+            // (not clearing fileRef to preserve it for a possible next save though)
             if (cleanupRawData && (isCached || cachedRawData != null))
             {
                 if (nodeInfo != null)
@@ -1975,23 +1958,25 @@ namespace KGySoft.Resources
                 }
             }
 
-            // If AQN is already set, but not from the resulting type, resetting it with the real type of the value.
-            // Setting it also when the value is not cached, so a possible next save will know the type even after a cleanup.
-            if (!AqnValid && (assemblyQualifiedName is not null || cachedValue is null))
-            {
-                assemblyQualifiedName = result.GetType().AssemblyQualifiedName;
-                AqnValid = true;
-            }
-
             return result is ResXNullRef ? null : result;
         }
 
         private bool EnsureIsCached(object obj)
         {
             bool isCached = IsCached;
+            if (cachedType == null)
+            {
+                cachedType = obj is MemoryStream ? typeof(MemoryStream) : obj.GetType();
+
+                // If AQN is already set, resetting it with the real type of the value.
+                if (assemblyQualifiedName != null)
+                    assemblyQualifiedName = cachedType.AssemblyQualifiedName;
+            }
+
+            // Neither IsCached, nor IsCloned is set: evaluating CanOmitCloning
             if (!isCached && !IsCloned)
             {
-                if (obj.GetType().CanOmitCloning())
+                if (cachedType.CanOmitCloning())
                     IsCached = isCached = true;
                 else
                     IsCloned = true;
@@ -2071,7 +2056,7 @@ namespace KGySoft.Resources
         [RequiresUnreferencedCode("ResolveType, TypeConverter.GetConverter, NodeInfoToObjectByMime, StringExtensions.Parse")]
         private object NodeInfoToObject(ITypeResolutionService? typeResolver, bool safeMode, Type? expectedType)
         {
-            Debug.Assert(nodeInfo != null);
+            Debug.Assert(nodeInfo != null && fileRef == null);
             DataNodeInfo dataNodeInfo = nodeInfo!;
 
             // Handling that <value> can be missing in .resx.
@@ -2088,21 +2073,24 @@ namespace KGySoft.Resources
             if (!String.IsNullOrEmpty(dataNodeInfo.MimeType))
                 return NodeInfoToObjectByMime(typeResolver, safeMode, expectedType);
 
-            string typeName = AssemblyQualifiedName!;
-            Debug.Assert(typeName != null!, "If there is no MIME type, typeName is expected to be string");
-
-            // string: Even <value/> means an empty string. Null reference is encoded by ResXNullRef.
-            if (typeName == null)
-                return valueData ?? String.Empty;
-
-            Type? type = ResolveType(typeName, typeResolver, safeMode, expectedType);
+            Type? type = cachedType;
             if (type == null)
             {
-                string newMessage = safeMode
-                    ? Res.ResourcesTypeLoadExceptionSafeAt(typeName, dataNodeInfo.Line, dataNodeInfo.Column)
-                    : Res.ResourcesTypeLoadExceptionAt(typeName, dataNodeInfo.Line, dataNodeInfo.Column);
-                XmlException xml = ResXCommon.CreateXmlException(newMessage, dataNodeInfo.Line, dataNodeInfo.Column);
-                Throw.TypeLoadException(newMessage, xml);
+                string? typeName = AssemblyQualifiedName;
+
+                // string: Even <value/> means an empty string. Null reference is encoded by ResXNullRef.
+                if (typeName == null)
+                    return valueData ?? String.Empty;
+
+                type = ResolveType(typeName, typeResolver, safeMode, expectedType);
+                if (type == null)
+                {
+                    string newMessage = safeMode
+                        ? Res.ResourcesTypeLoadExceptionSafeAt(typeName, dataNodeInfo.Line, dataNodeInfo.Column)
+                        : Res.ResourcesTypeLoadExceptionAt(typeName, dataNodeInfo.Line, dataNodeInfo.Column);
+                    XmlException xml = ResXCommon.CreateXmlException(newMessage, dataNodeInfo.Line, dataNodeInfo.Column);
+                    Throw.TypeLoadException(newMessage, xml);
+                }
             }
 
             // Native type - type converter is slower and will not convert negative zeros, for example.
@@ -2147,7 +2135,7 @@ namespace KGySoft.Resources
             TypeConverter tc = TypeDescriptor.GetConverter(type);
             if (!tc.CanConvertFrom(Reflector.StringType))
             {
-                string message = Res.ResourcesConvertFromStringNotSupportedAt(typeName, dataNodeInfo.Line, dataNodeInfo.Column, Res.ResourcesConvertFromStringNotSupported(Name, tc.GetType()));
+                string message = Res.ResourcesConvertFromStringNotSupportedAt(GetTypeName()!, dataNodeInfo.Line, dataNodeInfo.Column, Res.ResourcesConvertFromStringNotSupported(Name, tc.GetType()));
                 XmlException xml = ResXCommon.CreateXmlException(message, dataNodeInfo.Line, dataNodeInfo.Column);
                 Throw.NotSupportedException(message, xml);
             }
@@ -2158,7 +2146,7 @@ namespace KGySoft.Resources
             }
             catch (NotSupportedException e)
             {
-                string message = Res.ResourcesConvertFromStringNotSupportedAt(typeName, dataNodeInfo.Line, dataNodeInfo.Column, e.Message);
+                string message = Res.ResourcesConvertFromStringNotSupportedAt(GetTypeName()!, dataNodeInfo.Line, dataNodeInfo.Column, e.Message);
                 XmlException xml = ResXCommon.CreateXmlException(message, dataNodeInfo.Line, dataNodeInfo.Column, e);
                 return Throw.NotSupportedException<object>(message, xml);
             }
@@ -2186,12 +2174,7 @@ namespace KGySoft.Resources
 
             // 2.) By TypeConverter from byte[]
             else if (mimeType == ResXCommon.ByteArraySerializedObjectMimeType)
-            {
-                string? typeName = AssemblyQualifiedName;
-                if (String.IsNullOrEmpty(typeName))
-                    throw ResXCommon.CreateXmlException(Res.ResourcesMissingAttribute(ResXCommon.TypeStr, dataNodeInfo.Line, dataNodeInfo.Column), dataNodeInfo.Line, dataNodeInfo.Column);
                 rawDataType = BitFields.TypeConverterArray;
-            }
 
             // 3.) BinarySerializationFormatter
             else if (mimeType == ResXCommon.KGySoftSerializedObjectMimeType)
@@ -2262,17 +2245,23 @@ namespace KGySoft.Resources
             [RequiresUnreferencedCode("TypeDescriptor.GetConverter")]
             object DeserializeFromByteArray(byte[] buf, ref BitFields bufType)
             {
-                // TODO: prevent repeatedly resolving the type name (at least when typeResolver is null, but maybe always - assuming consistent resolver result). The message can be different once the type is cached: in the caller it's ResourcesTypeMismatch, in ResolveType SerializationUnexpectedResult.
+                Type? type = cachedType;
                 var dataNodeInfo = nodeInfo!;
-                string typeName = fileRef?.TypeName ?? AssemblyQualifiedName!;
-                Type? type = ResolveType(typeName, typeResolver, safeMode, expectedType);
                 if (type == null)
                 {
-                    string newMessage = safeMode
-                        ? Res.ResourcesTypeLoadExceptionSafeAt(typeName, dataNodeInfo.Line, dataNodeInfo.Column)
-                        : Res.ResourcesTypeLoadExceptionAt(typeName, dataNodeInfo.Line, dataNodeInfo.Column);
-                    XmlException xml = ResXCommon.CreateXmlException(newMessage, dataNodeInfo.Line, dataNodeInfo.Column);
-                    Throw.TypeLoadException(newMessage, xml);
+                    string? typeName = GetTypeName();
+                    if (String.IsNullOrEmpty(typeName))
+                        throw ResXCommon.CreateXmlException(Res.ResourcesMissingAttribute(ResXCommon.TypeStr, dataNodeInfo.Line, dataNodeInfo.Column), dataNodeInfo.Line, dataNodeInfo.Column);
+
+                    type = ResolveType(typeName, typeResolver, safeMode, expectedType);
+                    if (type == null)
+                    {
+                        string newMessage = safeMode
+                            ? Res.ResourcesTypeLoadExceptionSafeAt(typeName, dataNodeInfo.Line, dataNodeInfo.Column)
+                            : Res.ResourcesTypeLoadExceptionAt(typeName, dataNodeInfo.Line, dataNodeInfo.Column);
+                        XmlException xml = ResXCommon.CreateXmlException(newMessage, dataNodeInfo.Line, dataNodeInfo.Column);
+                        Throw.TypeLoadException(newMessage, xml);
+                    }
                 }
 
                 // NOTE: For file refs custom types (e.g. Bitmap or Icon) expected to have a stream constructor, and when choosing to embed the same resource,
@@ -2290,7 +2279,7 @@ namespace KGySoft.Resources
                             TypeConverter byteArrayConverter = type == typeof(MemoryStream) ? MemoryStreamConverter.Instance : TypeDescriptor.GetConverter(type);
                             if (!byteArrayConverter.CanConvertFrom(Reflector.ByteArrayType))
                             {
-                                string message = Res.ResourcesConvertFromByteArrayNotSupportedAt(typeName, dataNodeInfo.Line, dataNodeInfo.Column, Res.ResourcesConvertFromByteArrayNotSupported(dataNodeInfo.Name, byteArrayConverter.GetType()));
+                                string message = Res.ResourcesConvertFromByteArrayNotSupportedAt(GetTypeName()!, dataNodeInfo.Line, dataNodeInfo.Column, Res.ResourcesConvertFromByteArrayNotSupported(dataNodeInfo.Name, byteArrayConverter.GetType()));
                                 error ??= ResXCommon.CreateXmlException(message, dataNodeInfo.Line, dataNodeInfo.Column);
                                 continue;
                             }
@@ -2318,7 +2307,7 @@ namespace KGySoft.Resources
                     }
                 }
 
-                string msg = Res.ResourcesConvertFromByteArrayNotSupportedAt(typeName, dataNodeInfo.Line, dataNodeInfo.Column, error!.Message);
+                string msg = Res.ResourcesConvertFromByteArrayNotSupportedAt(GetTypeName()!, dataNodeInfo.Line, dataNodeInfo.Column, error!.Message);
                 return Throw.NotSupportedException<object>(msg, ResXCommon.CreateXmlException(msg, dataNodeInfo.Line, dataNodeInfo.Column, error));
             }
 
@@ -2397,6 +2386,8 @@ namespace KGySoft.Resources
                     return result;
             }
         }
+
+        private string? GetTypeName() => fileRef?.TypeName ?? AssemblyQualifiedName;
 
         #endregion
 

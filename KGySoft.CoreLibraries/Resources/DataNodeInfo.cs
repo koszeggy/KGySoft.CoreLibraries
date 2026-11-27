@@ -78,6 +78,21 @@ namespace KGySoft.Resources
                 && TypeName != typeof(MemoryStream).FullName)); // MemoryStream is also not compatible because we use an internal TypeConverter for it
         }
 
+        internal string? GetTypeName()
+        {
+            if (TypeName != null)
+                return TypeName;
+
+            // occurs when there is no <value> element in the .resx
+            if (ValueData == null)
+                return typeof(ResXNullRef).AssemblyQualifiedName;
+
+            if (MimeType == null)
+                return Reflector.StringType.AssemblyQualifiedName;
+
+            return null;
+        }
+
         #endregion
 
         #endregion
