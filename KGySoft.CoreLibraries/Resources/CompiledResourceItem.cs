@@ -16,15 +16,25 @@
 #region Usings
 
 using System;
+using System.Collections.Specialized;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Runtime.Serialization;
 using System.Runtime.Serialization.Formatters.Binary;
 
 using KGySoft.CoreLibraries;
 using KGySoft.Serialization.Binary;
+
+#endregion
+
+#region Suppressions
+
+#if NETFRAMEWORK
+// ReSharper disable NullCoalescingConditionIsAlwaysNotNullAccordingToAPIContract - wrong ToString annotation in older frameworks.
+#endif
 
 #endregion
 
@@ -42,14 +52,32 @@ namespace KGySoft.Resources
     [DebuggerDisplay("{Name,nq} ({ToString(),nq})")]
     public sealed class CompiledResourceItem
     {
+        #region Constants
+
+        private const int flagIsCached = 1;
+        private const int flagIsCloned = flagIsCached << 1;
+
+        #endregion
+
         #region Fields
 
-        private readonly long dataPosition;
-        private readonly ResourceTypeCode typeCode;
-        private readonly CompiledResourceFormat format;
-        private readonly CompiledResourceReader? reader;
+        #region Static Fields
 
+        private static readonly BitVector32.Section sectionFlags = BitVector32.CreateSection(flagIsCached | flagIsCloned);
+        private static readonly BitVector32.Section sectionFormat = BitVector32.CreateSection((short)CompiledResourceFormat.StreamConstructor, sectionFlags);
+
+        #endregion
+
+        #region Instance Fields
+
+        private readonly long dataPosition;
+        private readonly CompiledResourceReader? reader;
+        private readonly ResourceTypeCode typeCode;
+
+        private BitVector32 state;
         private object? cachedValue;
+        
+        #endregion
 
         #endregion
 
@@ -79,7 +107,7 @@ namespace KGySoft.Resources
         /// Gets the format of the raw data that can be obtained by the <see cref="GetRawData">GetRawData</see> method.
         /// When it returns <see cref="CompiledResourceFormat.KnownType"/>, it is always safe to call the <see cref="GetValue">GetValue</see> method.
         /// </summary>
-        public CompiledResourceFormat Format => format;
+        public CompiledResourceFormat Format => (CompiledResourceFormat)state[sectionFormat];
 
         #endregion
 
@@ -101,11 +129,22 @@ namespace KGySoft.Resources
 #endif
             this.reader = reader;
             this.typeCode = typeCode;
-            if (typeCode >= ResourceTypeCode.UserType)
+            switch (typeCode)
             {
-                format = isExtendedFormat ? (CompiledResourceFormat)reader.Reader.Read7BitInt() : CompiledResourceFormat.BinaryFormatter;
-                if (format is < CompiledResourceFormat.BinaryFormatter or > CompiledResourceFormat.StreamConstructor)
-                    Throw.BadImageFormatException(Res.ResourcesCompiledStreamInvalid);
+                case <= ResourceTypeCode.TimeSpan:
+                    state[flagIsCached] = true;
+                    break;
+
+                case ResourceTypeCode.ByteArray or ResourceTypeCode.Stream:
+                    state[flagIsCloned] = true;
+                    break;
+
+                case >= ResourceTypeCode.UserType:
+                    CompiledResourceFormat format = isExtendedFormat ? (CompiledResourceFormat)reader.Reader.Read7BitInt() : CompiledResourceFormat.BinaryFormatter;
+                    if (format is < CompiledResourceFormat.BinaryFormatter or > CompiledResourceFormat.StreamConstructor)
+                        Throw.BadImageFormatException(Res.ResourcesCompiledStreamInvalid);
+                    state[sectionFormat] = (int)format;
+                    break;
             }
 
             dataPosition = reader.Reader.BaseStream.Position;
@@ -222,14 +261,17 @@ namespace KGySoft.Resources
             if (typeCode == ResourceTypeCode.Null)
                 return null;
 
-            // returning a string for any type below
             object? result = cachedValue;
+            if (result is string str)
+                return str;
+
+            // returning a string for any type
             if (result is not null)
                 return result.ToStringInternal(CultureInfo.InvariantCulture);
 
             // actual non-loaded string: loading and always caching the string value
             if (typeCode == ResourceTypeCode.String)
-                return cachedValue ??= (string)reader!.LoadObject(Name, dataPosition, typeCode, format, false)!;
+                return cachedValue ??= (string)reader!.LoadObject(Name, dataPosition, typeCode, Format, false)!;
 
             // non-loaded non-string resource in safe mode: returning the type name as string
             return GetAvailableTypeName();
@@ -250,8 +292,9 @@ namespace KGySoft.Resources
             {
                 // The result is normally an UnmanagedMemoryStream, but on partially trusted domains an actual MemoryStream is returned.
                 Stream stream = GetRawData();
-#if NETFRAMEWORK || NETSTANDARD2_0
-                cachedValue ??= stream as MemoryStream; // caching only actual MemoryStream, because its buffer can be accessed even after disposing
+#if NETFRAMEWORK || NETSTANDARD2_0 // only in .NET Framework: the stream can be an actual MemoryStream, which is cached
+                if (cachedValue == null && EnsureIsCached(stream))
+                    cachedValue = stream;
 #endif
                 return stream.AsMemoryStream();
             }
@@ -274,6 +317,7 @@ namespace KGySoft.Resources
 
         private object? DoGetValue(bool isString, bool cloneValue, bool safeMode, Type? expectedType = null)
         {
+            Debug.Assert(cachedValue == null || state[sectionFlags] != 0, "When cachedValue is set, IsCached/IsCloned flags are expected to be set");
             if (cachedValue is string || typeCode == ResourceTypeCode.Null)
                 return cachedValue;
 
@@ -282,7 +326,7 @@ namespace KGySoft.Resources
                 Debug.Assert(expectedType is null);
                 if (typeCode is not ResourceTypeCode.String)
                     Throw.InvalidOperationException(Res.ResourcesNonStringResourceWithType(Name, cachedValue?.GetType().GetName(TypeNameKind.LongName) ?? GetAvailableTypeName()));
-                cachedValue ??= reader!.LoadObject(Name, dataPosition, typeCode, format, safeMode);
+                cachedValue ??= reader!.LoadObject(Name, dataPosition, typeCode, Format, safeMode);
                 Debug.Assert(cachedValue is string);
                 return cachedValue;
             }
@@ -291,17 +335,39 @@ namespace KGySoft.Resources
             if (cachedValue is MemoryStream ms)
                 return new MemoryStream(ms.TryGetInternalBuffer() ?? ms.ToArray(), false);
 
-            bool? toCache = null;
-            bool toLoad = cachedValue == null || cloneValue && (toCache = typeCode <= ResourceTypeCode.TimeSpan).Value;
-            if (!toLoad)
+            if (cachedValue != null && (state[flagIsCached] || !cloneValue))
                 return cachedValue;
 
-            object? result = reader!.LoadObject(Name, dataPosition, typeCode, format, safeMode, expectedType);
-            if (result != null && cachedValue == null && (!cloneValue
-                || typeCode >= ResourceTypeCode.UserType && result is MemoryStream // caching memory stream if it was a deserialized custom type (e.g. by BinaryFormatter)
-                || toCache.GetValueOrDefault(typeCode <= ResourceTypeCode.TimeSpan || result.GetType().CanOmitCloning())))
-                cachedValue ??= result;
+            object? result = reader!.LoadObject(Name, dataPosition, typeCode, Format, safeMode, expectedType);
+            if (cachedValue == null
+                && result is not (null or UnmanagedMemoryStream) // never caching an UnmanagedMemoryStream, even if cloneValue is false; null is not really expected here, but can be returned by a binary formatted IObjectReference, for example
+                && (EnsureIsCached(result) || !cloneValue)) // the order should not be reversed, so the flags are always set with cachedValue
+            {
+                cachedValue = result;
+            }
+
             return result;
+        }
+
+        [MethodImpl(MethodImpl.AggressiveInlining)]
+        private bool EnsureIsCached(object obj)
+        {
+            bool isCached = state[flagIsCached];
+            if (state[sectionFlags] != 0)
+                return isCached;
+
+            // Neither IsCached, nor IsCloned is set: evaluating CanOmitCloning.
+            // Caching non-derived memory stream (e.g. by BinaryFormatter or in a partially trusted domain), so its buffer can be reused without reallocating it.
+            isCached = obj.GetType() == typeof(MemoryStream) || obj.GetType().CanOmitCloning();
+            lock (reader!.SyncRoot)
+            {
+                if (isCached)
+                    state[flagIsCached] = true;
+                else
+                    state[flagIsCloned] = true;
+            }
+
+            return isCached;
         }
 
         private string GetAvailableTypeName()
