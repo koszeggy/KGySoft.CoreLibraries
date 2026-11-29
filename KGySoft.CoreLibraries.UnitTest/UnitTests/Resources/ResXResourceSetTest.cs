@@ -347,56 +347,64 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
             var path = Path.GetTempPath();
             var rs = new ResXResourceSet(basePath: path) { SafeMode = true };
             var newFile = Path.GetTempFileName();
-            rs.SetObject("fileref", new ResXFileRef(newFile, typeof(string)));
-            var filerefRef = ((ResXDataNode)rs.GetObject("fileref")).FileRef;
-            Assert.IsTrue(Path.IsPathRooted(filerefRef.FileName));
+            try
+            {
+                rs.SetObject("fileref", new ResXFileRef(newFile, typeof(string)));
+                var filerefRef = ((ResXDataNode)rs.GetObject("fileref")).FileRef;
+                Assert.IsTrue(Path.IsPathRooted(filerefRef.FileName));
 
-            var sb = new StringBuilder();
-            rs.Save(new StringWriter(sb));
+                var sb = new StringBuilder();
+                rs.Save(new StringWriter(sb));
 
-            // path does not change in original resource set after saving
-            Assert.IsTrue(Path.IsPathRooted(filerefRef.FileName));
+                // path does not change in original resource set after saving
+                Assert.IsTrue(Path.IsPathRooted(filerefRef.FileName));
 
-            // if BasePath was specified, the path turns relative on saving
-            var rsReloaded = new ResXResourceSet(new StringReader(sb.ToString()), path) { SafeMode = true };
-            var filerefCheck = ((ResXDataNode)rsReloaded.GetObject("fileref")).FileRef;
-            Assert.IsFalse(Path.IsPathRooted(filerefCheck.FileName));
+                // if BasePath was specified, the path turns relative on saving
+                var rsReloaded = new ResXResourceSet(new StringReader(sb.ToString()), path) { SafeMode = true };
+                var filerefCheck = ((ResXDataNode)rsReloaded.GetObject("fileref")).FileRef;
+                Assert.IsFalse(Path.IsPathRooted(filerefCheck.FileName));
 
-            // fileref paths are adjusted if BasePath is changed, even the original relative paths
-            sb = new StringBuilder();
-            string newPath = Path.Combine(path, "subdir");
-            rsReloaded.Save(new StringWriter(sb), newBasePath: newPath);
-            rsReloaded = new ResXResourceSet(new StringReader(sb.ToString())) { SafeMode = true };
-            var filerefCheck2 = ((ResXDataNode)rsReloaded.GetObject("fileref")).FileRef;
-            Assert.AreNotEqual(filerefCheck.FileName, filerefCheck2.FileName);
+                // fileref paths are adjusted if BasePath is changed, even the original relative paths
+                sb = new StringBuilder();
+                string newPath = Path.Combine(path, "subdir");
+                rsReloaded.Save(new StringWriter(sb), newBasePath: newPath);
+                rsReloaded = new ResXResourceSet(new StringReader(sb.ToString())) { SafeMode = true };
+                var filerefCheck2 = ((ResXDataNode)rsReloaded.GetObject("fileref")).FileRef;
+                Assert.AreNotEqual(filerefCheck.FileName, filerefCheck2.FileName);
 
-            // on forced embedding the fileRefs are gone
-            sb = new StringBuilder();
-            rs.Save(new StringWriter(sb), forceEmbeddedResources: true);
-            rsReloaded = new ResXResourceSet(new StringReader(sb.ToString())) { SafeMode = true };
-            Assert.IsNull(((ResXDataNode)rsReloaded.GetObject("fileref")).FileRef);
+                // on forced embedding the fileRefs are gone, though it works in non-safe mode only
+                sb = new StringBuilder();
+                AssertThrows<NotSupportedException>(() => rs.Save(new StringWriter(sb), forceEmbeddedResources: true), Res.ResourcesFileRefFileNotSupportedSafeMode("fileref"));
+                rs.SafeMode = false;
+                sb = new StringBuilder();
+                rs.Save(new StringWriter(sb), forceEmbeddedResources: true);
+                rsReloaded = new ResXResourceSet(new StringReader(sb.ToString())) { SafeMode = true };
+                Assert.IsNull(((ResXDataNode)rsReloaded.GetObject("fileref")).FileRef);
 
-            // creating without basePath...
-            rs = new ResXResourceSet { SafeMode = true };
-            rs.SetObject("filerefFull", new ResXFileRef(newFile, typeof(string)));
-            rs.SetObject("filerefRelative", new ResXFileRef(Path.GetFileName(newFile), typeof(string)));
+                // creating without basePath...
+                rs = new ResXResourceSet { SafeMode = true };
+                rs.SetObject("filerefFull", new ResXFileRef(newFile, typeof(string)));
+                rs.SetObject("filerefRelative", new ResXFileRef(Path.GetFileName(newFile), typeof(string)));
 
-            // neither original, nor new basePath: all paths remain as it is
-            sb = new StringBuilder();
-            rs.Save(new StringWriter(sb));
-            rsReloaded = new ResXResourceSet(new StringReader(sb.ToString())) { SafeMode = true };
-            Assert.AreEqual(((ResXDataNode)rs.GetObject("filerefFull")).FileRef.FileName, ((ResXDataNode)rsReloaded.GetObject("filerefFull")).FileRef.FileName);
-            Assert.AreEqual(((ResXDataNode)rs.GetObject("filerefRelative")).FileRef.FileName, ((ResXDataNode)rsReloaded.GetObject("filerefRelative")).FileRef.FileName);
+                // neither original, nor new basePath: all paths remain as it is
+                sb = new StringBuilder();
+                rs.Save(new StringWriter(sb));
+                rsReloaded = new ResXResourceSet(new StringReader(sb.ToString())) { SafeMode = true };
+                Assert.AreEqual(((ResXDataNode)rs.GetObject("filerefFull")).FileRef.FileName, ((ResXDataNode)rsReloaded.GetObject("filerefFull")).FileRef.FileName);
+                Assert.AreEqual(((ResXDataNode)rs.GetObject("filerefRelative")).FileRef.FileName, ((ResXDataNode)rsReloaded.GetObject("filerefRelative")).FileRef.FileName);
 
-            // no original basePath just a new one: the relative paths are not changed, full paths become relative
-            sb = new StringBuilder();
-            rs.Save(new StringWriter(sb), newBasePath: path);
-            rsReloaded = new ResXResourceSet(new StringReader(sb.ToString())) { SafeMode = true };
-            Assert.AreNotEqual(((ResXDataNode)rs.GetObject("filerefFull")).FileRef.FileName, ((ResXDataNode)rsReloaded.GetObject("filerefFull")).FileRef.FileName);
-            Assert.IsFalse(Path.IsPathRooted(((ResXDataNode)rsReloaded.GetObject("filerefFull")).FileRef.FileName));
-            Assert.AreEqual(((ResXDataNode)rs.GetObject("filerefRelative")).FileRef.FileName, ((ResXDataNode)rsReloaded.GetObject("filerefRelative")).FileRef.FileName);
-
-            File.Delete(newFile);
+                // no original basePath just a new one: the relative paths are not changed, full paths become relative
+                sb = new StringBuilder();
+                rs.Save(new StringWriter(sb), newBasePath: path);
+                rsReloaded = new ResXResourceSet(new StringReader(sb.ToString())) { SafeMode = true };
+                Assert.AreNotEqual(((ResXDataNode)rs.GetObject("filerefFull")).FileRef.FileName, ((ResXDataNode)rsReloaded.GetObject("filerefFull")).FileRef.FileName);
+                Assert.IsFalse(Path.IsPathRooted(((ResXDataNode)rsReloaded.GetObject("filerefFull")).FileRef.FileName));
+                Assert.AreEqual(((ResXDataNode)rs.GetObject("filerefRelative")).FileRef.FileName, ((ResXDataNode)rsReloaded.GetObject("filerefRelative")).FileRef.FileName);
+            }
+            finally
+            {
+                File.Delete(newFile);
+            }
         }
 
         [Test]

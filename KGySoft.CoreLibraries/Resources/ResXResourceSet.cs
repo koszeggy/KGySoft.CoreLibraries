@@ -1007,8 +1007,9 @@ namespace KGySoft.Resources
         /// and the Visual Studio Resource Editor. If set to <see langword="false"/>, the result .resx is often shorter, and the values can be deserialized with better accuracy (see the remarks at <see cref="ResXResourceWriter"/>),
         /// but the result can be read only by <see cref="ResXResourceReader"/>. This parameter is optional.
         /// <br/>Default value: <see langword="false"/>.</param>
-        /// <param name="forceEmbeddedResources">If set to <see langword="true"/> the resources using a file reference (<see cref="ResXFileRef"/>) will be replaced by embedded resources. This parameter is optional.
-        /// <br/>Default value: <see langword="false"/></param>
+        /// <param name="forceEmbeddedResources">If set to <see langword="true"/> the resources using a file reference (<see cref="ResXFileRef"/>) will be replaced by embedded resources.
+        /// It may throw a <see cref="NotSupportedException"/> if <see cref="SafeMode"/> is <see langword="true"/>, and a resource with a file reference has not been deserialized yet. This parameter is optional.
+        /// <br/>Default value: <see langword="false"/>.</param>
         /// <param name="newBasePath">A new base path for the file paths specified in the <see cref="ResXFileRef"/> objects. If <see langword="null"/>,
         /// the original <see cref="BasePath"/> will be used. The file paths in the saved .resx file will be relative to the <paramref name="newBasePath"/>.
         /// Applicable if <paramref name="forceEmbeddedResources"/> is <see langword="false"/>. This parameter is optional.
@@ -1031,8 +1032,9 @@ namespace KGySoft.Resources
         /// and the Visual Studio Resource Editor. If set to <see langword="false"/>, the result .resx is often shorter, and the values can be deserialized with better accuracy (see the remarks at <see cref="ResXResourceWriter"/>),
         /// but the result can be read only by <see cref="ResXResourceReader"/>. This parameter is optional.
         /// <br/>Default value: <see langword="false"/>.</param>
-        /// <param name="forceEmbeddedResources">If set to <see langword="true"/> the resources using a file reference (<see cref="ResXFileRef"/>) will be replaced by embedded resources. This parameter is optional.
-        /// <br/>Default value: <see langword="false"/></param>
+        /// <param name="forceEmbeddedResources">If set to <see langword="true"/> the resources using a file reference (<see cref="ResXFileRef"/>) will be replaced by embedded resources.
+        /// It may throw a <see cref="NotSupportedException"/> if <see cref="SafeMode"/> is <see langword="true"/>, and a resource with a file reference has not been deserialized yet. This parameter is optional.
+        /// <br/>Default value: <see langword="false"/>.</param>
         /// <param name="newBasePath">A new base path for the file paths specified in the <see cref="ResXFileRef"/> objects. If <see langword="null"/>,
         /// the original <see cref="BasePath"/> will be used. The file paths in the saved .resx file will be relative to the <paramref name="newBasePath"/>.
         /// Applicable if <paramref name="forceEmbeddedResources"/> is <see langword="false"/>. This parameter is optional.
@@ -1055,8 +1057,9 @@ namespace KGySoft.Resources
         /// and the Visual Studio Resource Editor. If set to <see langword="false"/>, the result .resx is often shorter, and the values can be deserialized with better accuracy (see the remarks at <see cref="ResXResourceWriter"/>),
         /// but the result can be read only by <see cref="ResXResourceReader"/>. This parameter is optional.
         /// <br/>Default value: <see langword="false"/>.</param>
-        /// <param name="forceEmbeddedResources">If set to <see langword="true"/> the resources using a file reference (<see cref="ResXFileRef"/>) will be replaced by embedded resources. This parameter is optional.
-        /// <br/>Default value: <see langword="false"/></param>
+        /// <param name="forceEmbeddedResources">If set to <see langword="true"/> the resources using a file reference (<see cref="ResXFileRef"/>) will be replaced by embedded resources.
+        /// It may throw a <see cref="NotSupportedException"/> if <see cref="SafeMode"/> is <see langword="true"/>, and a resource with a file reference has not been deserialized yet. This parameter is optional.
+        /// <br/>Default value: <see langword="false"/>.</param>
         /// <param name="newBasePath">A new base path for the file paths specified in the <see cref="ResXFileRef"/> objects. If <see langword="null"/>,
         /// the original <see cref="BasePath"/> will be used. The file paths in the saved .resx file will be relative to the <paramref name="newBasePath"/>.
         /// Applicable if <paramref name="forceEmbeddedResources"/> is <see langword="false"/>. This parameter is optional.
@@ -1194,7 +1197,7 @@ namespace KGySoft.Resources
                 return node;
 
             if (forceEmbeddedResources)
-                node = new ResXDataNode(node.Name, node.GetValue(null, basePath, !safeMode && !cloneValues && autoFreeXmlData), false);
+                node = new ResXDataNode(node.Name, node.GetValueInternal(null, false, safeMode, cloneValues, autoFreeXmlData, basePath), false);
             else if (adjustPath && !Path.IsPathRooted(fileRef.FileName))
             {
                 Debug.Assert(basePath != null);
@@ -1222,7 +1225,7 @@ namespace KGySoft.Resources
                 {
                     return asSafe
                         ? isString ? result.GetStringSafe() : result
-                        : result.GetValueInternal(null, isString, cloneValue, autoFreeXmlData, basePath);
+                        : result.GetValueInternal(null, isString, false, cloneValue, autoFreeXmlData, basePath);
                 }
 
                 if (!ignoreCase)
@@ -1233,7 +1236,7 @@ namespace KGySoft.Resources
                 {
                     return asSafe
                         ? isString ? result.GetStringSafe() : result
-                        : result.GetValueInternal(null, isString, cloneValue, autoFreeXmlData, basePath);
+                        : result.GetValueInternal(null, isString, false, cloneValue, autoFreeXmlData, basePath);
                 }
             }
 

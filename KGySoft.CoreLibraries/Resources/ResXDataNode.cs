@@ -1212,11 +1212,11 @@ namespace KGySoft.Resources
         #region Internal Methods
 
         /// <summary>
-        /// Called from <see cref="ResXResourceSet"/> when <see cref="ResXResourceSet.SafeMode"/> is <see langword="false"/>.
+        /// Called from <see cref="ResXResourceSet"/> when embedding a resource, or when <see cref="ResXResourceSet.SafeMode"/> is <see langword="false"/>.
         /// </summary>
         [RequiresDynamicCode("Relevant when getting a non-string resource, the data is not present, and obtaining it needs binary serialization.")]
         [RequiresUnreferencedCode("Relevant when getting a non-string resource, the data is not present, and obtaining it needs a type converter or binary serialization.")]
-        internal object? GetValueInternal(ITypeResolutionService? typeResolver, bool isString, bool cloneValue, bool cleanup, string? basePath)
+        internal object? GetValueInternal(ITypeResolutionService? typeResolver, bool isString, bool safeMode, bool cloneValue, bool cleanup, string? basePath)
         {
             if (cachedValue == ResXNullRef.Value)
                 return null;
@@ -1226,9 +1226,10 @@ namespace KGySoft.Resources
                 return cachedValue;
 
             if (!isString)
-                return DoGetValue(typeResolver, basePath, cleanup, false, cloneValue);
+                return DoGetValue(typeResolver, basePath, cleanup, safeMode, cloneValue);
 
             // A string result is required below. Unlike in GetStringSafe, we throw if the resource is not an actual string.
+            Debug.Assert(!safeMode, "To get strings in safe mode it is expected to call the GetStringSafe method instead");
             if (cachedValue != null)
                 Throw.InvalidOperationException(Res.ResourcesNonStringResourceWithType(Name, cachedValue.GetType().GetName(TypeNameKind.LongName)));
 
@@ -1851,7 +1852,7 @@ namespace KGySoft.Resources
         /// <param name="typeResolver">Used from unsafe GetValue or enumerator, null from ResXResourceSet</param>
         /// <param name="basePath">Used for file references in unsafe mode only</param>
         /// <param name="cleanupRawData">Can be ignored for resources that need cloning, even when cloneValue is false</param>
-        /// <param name="safeMode">Can be true only from GetValueSafe calls. SafeMode in resource sets return a ResXDataNode instance or call the GetStringSafe/TryGetMemoryStreamDirect methods</param>
+        /// <param name="safeMode">Determines whether file references are supported and other safety checks. Note that this is different from SafeMode in resource sets that return a ResXDataNode instance or call the GetStringSafe/TryGetMemoryStreamDirect methods.</param>
         /// <param name="cloneValue">null for GetValue[Safe] calls from this class, meaning default handling and considering UserResource; set for GetValueInternal calls. Can be ignored for non-cloned types or specially handled types (ResXNullRef, MemoryStream)</param>
         /// <param name="expectedType">Only in safeMode from GetValueSafe methods</param>
         [RequiresDynamicCode("NodeInfoToObject")]

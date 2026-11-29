@@ -88,6 +88,8 @@
   ! GetObject methods: When SafeMode is false, supporting BinaryFormatter-serialized resources even in .NET 8.0 and
     above. By default, it still throws an exception, but the error message tells how to enable the deserialization
     of such resources.
+  ! Save methods: Forcing embedded resources may throw a NotSupportedException in safe mode if a resource with a
+    file reference has not been deserialized yet.
 ! ResXResourceManager class:
   ! GetString methods: see ResXResourceSet class changes
   - GetStream methods: when SafeMode is true, it threw an exception for resources with file references, even though
