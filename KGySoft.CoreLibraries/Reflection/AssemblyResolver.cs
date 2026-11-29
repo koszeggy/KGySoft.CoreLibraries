@@ -56,9 +56,7 @@ namespace KGySoft.Reflection
     {
         #region Constants
 
-#if !NETFRAMEWORK
         internal const string MscorlibName = "mscorlib";
-#endif
 
         #endregion
 

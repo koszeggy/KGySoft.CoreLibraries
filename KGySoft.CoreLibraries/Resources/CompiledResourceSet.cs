@@ -15,13 +15,14 @@
 
 #region Usings
 
-using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Resources;
 
 using KGySoft.Collections;
+using KGySoft.CoreLibraries;
+using KGySoft.Reflection;
 
 #endregion
 
@@ -149,6 +150,16 @@ namespace KGySoft.Resources
 
         #endregion
 
+        #region Constants
+
+        private const string defaultReaderName = "System.Resources.ResourceReader";
+        private const string defaultExtensionsReaderName = "System.Resources.Extensions.DeserializingResourceReader";
+        private const string defaultResourceSetName = "System.Resources.RuntimeResourceSet";
+        private const string defaultExtensionsResourceSetName = "System.Resources.Extensions.RuntimeResourceSet";
+        private const string resourceExtensionsAssemblyName = "System.Resources.Extensions";
+
+        #endregion
+
         #region Fields
 
         private bool safeMode;
@@ -255,22 +266,50 @@ namespace KGySoft.Resources
 
         #region Private Methods
 
+        /// <summary>
+        /// Gets whether the specified reader type name is one of the default compiled resource reader types.
+        /// Typical values:
+        /// - System.Resources.ResourceReader, mscorlib, Version=2.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089
+        /// - System.Resources.ResourceReader, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089
+        /// - System.Resources.Extensions.DeserializingResourceReader, System.Resources.Extensions, Version=4.0.0.0, Culture=neutral, PublicKeyToken=cc7b13ffcd2ddd51
+        /// </summary>
         private static bool IsDefaultReader(string readerTypeName, out bool enableExtensions)
         {
-#warning TODO: IsDefaultReader
-            enableExtensions = readerTypeName.StartsWith("System.Resources.Extensions.DeserializingResourceReader", StringComparison.Ordinal);
+            // This would not work for generics, but the expected type names are not generic.
+            var segment = new StringSegmentInternal(readerTypeName);
+            segment.TryGetNextSegment(',', out StringSegmentInternal typeName);
+            segment.TryGetNextSegment(',', out StringSegmentInternal asmName);
+            typeName.TrimEnd();
+            asmName.Trim();
+            enableExtensions = false;
+
+            if (typeName.Equals(defaultReaderName))
+                return asmName.Length == 0 || asmName.EqualsOrdinalIgnoreCase(AssemblyResolver.MscorlibName);
+
+            if (!typeName.Equals(defaultExtensionsReaderName) || (asmName.Length != 0 && !asmName.EqualsOrdinalIgnoreCase(resourceExtensionsAssemblyName)))
+                return false;
+
+            enableExtensions = true;
             return true;
-            // System.Resources.ResourceReader, mscorlib, Version=2.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089
-            // System.Resources.ResourceReader, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089
-            // System.Resources.Extensions.DeserializingResourceReader, System.Resources.Extensions, Version=4.0.0.0, Culture=neutral, PublicKeyToken=cc7b13ffcd2ddd51
         }
 
+        /// <summary>
+        /// Gets whether the specified resource set type name is one of the default compiled resource set types.
+        /// Typical values:
+        /// - System.Resources.RuntimeResourceSet
+        /// - System.Resources.Extensions.RuntimeResourceSet, System.Resources.Extensions, Version=4.0.0.0, Culture=neutral, PublicKeyToken=cc7b13ffcd2ddd51
+        /// </summary>
         private static bool IsDefaultResourceSet(string resSetTypeName)
         {
-#warning TODO: IsDefaultResourceSet
-            return true;
-            // System.Resources.RuntimeResourceSet
-            // System.Resources.Extensions.RuntimeResourceSet, System.Resources.Extensions, Version=4.0.0.0, Culture=neutral, PublicKeyToken=cc7b13ffcd2ddd51
+            // This would not work for generics, but the expected type names are not generic.
+            var segment = new StringSegmentInternal(resSetTypeName);
+            segment.TryGetNextSegment(',', out StringSegmentInternal typeName);
+            segment.TryGetNextSegment(',', out StringSegmentInternal asmName);
+            typeName.TrimEnd();
+            asmName.Trim();
+
+            return typeName.Equals(defaultResourceSetName) && (asmName.Length == 0 || asmName.EqualsOrdinalIgnoreCase(AssemblyResolver.MscorlibName))
+                || typeName.Equals(defaultExtensionsResourceSetName) && (asmName.Length == 0 || asmName.EqualsOrdinalIgnoreCase(resourceExtensionsAssemblyName));
         }
 
         #endregion
