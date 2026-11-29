@@ -71,15 +71,15 @@ namespace KGySoft.Resources
         bool SafeMode { get; set; }
 
         /// <summary>
-        /// Gets or sets whether <see cref="GetObject">GetObject</see> and <see cref="GetMetaObject">GetMetaObject</see> methods return always a new copy of the stored values.
+        /// When <see cref="SafeMode"/> is <see langword="false"/>, gets or sets whether <see cref="GetObject">GetObject</see> and <see cref="GetMetaObject">GetMetaObject</see> methods prefer returning
+        /// a new copy of the stored values rather than returning the same cached instance.
         /// <br/>Default value: <see langword="true"/>.
         /// </summary>
         /// <remarks>
-        /// <para>To be compatible with <see cref="ResourceManager">System.Resources.ResourceManager</see> this
-        /// property is <see langword="true"/> by default. If this <see cref="IExpandoResourceManager"/> instance contains no mutable values, or it is known that modifying values is not
-        /// an issue, then this property can be set to <see langword="false"/> for better performance.</para>
-        /// <para>String values are not cloned.</para>
-        /// <para>The value of this property affects only the objects returned from .resx sources. Non-string values from compiled sources are always cloned.</para>
+        /// <para>When <see cref="SafeMode"/> is <see langword="true"/>, this property has no effect, because the resources are always returned as <see cref="ResXDataNode"/> or <see cref="CompiledResourceItem"/> instances.</para>
+        /// <para>To be compatible with <see cref="ResourceManager">System.Resources.ResourceManager</see>, this property is <see langword="true"/> by default.
+        /// If it is known that the callers never modify or dispose the returned values, then this property can be set to <see langword="false"/> for better performance.</para>
+        /// <para>Strings and unmanaged value types are never cloned, whereas stream resources are always cloned, regardless the value of this property.</para>
         /// </remarks>
         bool CloneValues { get; set; }
 
@@ -133,7 +133,7 @@ namespace KGySoft.Resources
         /// <remarks>
         /// <para>If <see cref="SafeMode"/> is <see langword="true"/>, then instead of throwing an <see cref="InvalidOperationException"/>,
         /// this method returns either the raw XML value (for resources from a .resx source), or the string representation of the object (for resources from a compiled source) non-string resources.</para>
-        /// <para><see cref="string"/> values are not duplicated in memory, regardless the value of the <see cref="CloneValues"/> property.</para>
+        /// <para><see cref="string"/> resources are never cloned, regardless the value of the <see cref="CloneValues"/> property.</para>
         /// </remarks>
         /// <exception cref="ArgumentNullException"><paramref name="name"/> is <see langword="null"/>.</exception>
         /// <exception cref="ObjectDisposedException">The <see cref="IExpandoResourceManager"/> is already disposed.</exception>
@@ -153,7 +153,7 @@ namespace KGySoft.Resources
         /// <br/>Default value: <see langword="null"/>.</param>
         /// <returns>A <see cref="MemoryStream"/> object from the specified resource localized for the specified <paramref name="culture"/>, or <see langword="null"/> if <paramref name="name" /> cannot be found in a resource set.</returns>
         /// <remarks>
-        /// <para>This method can be used also for byte array resources, even in if <see cref="SafeMode"/> is <see langword="false"/>.</para>
+        /// <para>This method can be used also for byte array resources, even if <see cref="SafeMode"/> is <see langword="false"/>.</para>
         /// <para>When <see cref="SafeMode"/> is <see langword="true"/>, this method returns a <see cref="MemoryStream"/> for any object, without throwing an exception.
         /// For .resx values, which are neither <see cref="MemoryStream"/> nor <see cref="Array">byte[]</see> instances,
         /// it returns a stream wrapper for the same string value that is returned by the <see cref="GetString">GetString</see>/<see cref="GetMetaString">GetMetaString</see> methods.
@@ -186,8 +186,8 @@ namespace KGySoft.Resources
         /// <para>If <see cref="SafeMode"/> is <see langword="true"/>, then instead of the actual deserialized value, this method returns a <see cref="ResXDataNode"/> instance if the resource is from a .resx content,
         /// or a <see cref="CompiledResourceItem"/> if the resource is from a compiled assembly resource manifest.
         /// Otherwise, returns the value of the resource, or <see langword="null"/>, if <paramref name="name" /> cannot be found in a resource set.</para>
-        /// <para>Depending on the value of the <see cref="CloneValues"/> property, this method returns either a full copy of the specified resource, or always the same instance.</para>
-        /// <para>Some known types are not duplicated in memory, regardless the value of the <see cref="CloneValues"/> property.</para>
+        /// <note>Depending on the value of the <see cref="CloneValues"/> property, this method may return either a full copy of the specified resource, or always the same instance.
+        /// See the <strong>Remarks</strong> section of the <see cref="CloneValues"/> property for details.</note>
         /// </remarks>
         /// <exception cref="ArgumentNullException"><paramref name="name"/> is <see langword="null"/>.</exception>
         /// <exception cref="ObjectDisposedException">The <see cref="IExpandoResourceManager"/> is already disposed.</exception>
@@ -259,7 +259,7 @@ namespace KGySoft.Resources
         /// <remarks>
         /// <para>If <see cref="SafeMode"/> is <see langword="true"/>, and the metadata represented by <paramref name="name"/> is not a <see cref="string">string</see>, then
         /// instead of throwing an <see cref="InvalidOperationException"/>, this method returns the underlying raw XML content of the metadata.</para>
-        /// <para><see cref="string"/> values are not duplicated in memory, regardless the value of the <see cref="CloneValues"/> property.</para>
+        /// <para><see cref="string"/> values are never cloned, regardless the value of the <see cref="CloneValues"/> property.</para>
         /// </remarks>
         /// <exception cref="ArgumentNullException"><paramref name="name"/> is <see langword="null"/>.</exception>
         /// <exception cref="ObjectDisposedException">The <see cref="IExpandoResourceManager"/> is already disposed.</exception>
@@ -299,8 +299,8 @@ namespace KGySoft.Resources
         /// <remarks>
         /// <para>If <see cref="SafeMode"/> is <see langword="true"/>, then the method returns a <see cref="ResXDataNode"/> instance instead of the actual deserialized value.
         /// Otherwise, returns the value of the metadata localized for the specified <paramref name="culture"/>, or <see langword="null"/> if <paramref name="name" /> cannot be found in the resource set of the specified culture.</para>
-        /// <para>Depending on the value of the <see cref="CloneValues"/> property, this method returns either a full copy of the specified metadata, or always the same instance.</para>
-        /// <para>Some known types are not duplicated in memory, regardless the value of the <see cref="CloneValues"/> property.</para>
+        /// <note>Depending on the value of the <see cref="CloneValues"/> property, this method may return either a full copy of the specified metadata, or always the same instance.
+        /// See the <strong>Remarks</strong> section of the <see cref="CloneValues"/> property for details.</note>
         /// </remarks>
         /// <exception cref="ArgumentNullException"><paramref name="name"/> is <see langword="null"/>.</exception>
         /// <exception cref="ObjectDisposedException">The <see cref="IExpandoResourceManager"/> is already disposed.</exception>

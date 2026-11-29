@@ -15,6 +15,8 @@
 
 #region Usings
 
+#region Used Namespaces
+
 using System;
 using System.Collections;
 using System.Diagnostics.CodeAnalysis;
@@ -24,17 +26,34 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Resources;
+using System.Runtime.Serialization;
 using System.Text;
-
-using KGySoft.Annotations;
 #if NETFRAMEWORK
 using System.Windows.Forms; 
 #endif
 
+using KGySoft.Annotations;
+#if !NET11_0_OR_GREATER
+using KGySoft.IO;
+#endif
 using KGySoft.Reflection;
 using KGySoft.Resources;
 
 using NUnit.Framework;
+
+#endregion
+
+#region Used Aliases
+
+#if NETFRAMEWORK
+using ResXDataNode = KGySoft.Resources.ResXDataNode;
+using ResXResourceSet = KGySoft.Resources.ResXResourceSet;
+#endif
+#if NET11_0_OR_GREATER
+using StringStream = KGySoft.IO.StringStream;
+#endif
+
+#endregion
 
 #endregion
 
@@ -277,6 +296,32 @@ namespace KGySoft.CoreLibraries.UnitTests.Resources
             // and even non-strings return the same raw XML content as GetString
             resName = "TestImage";
             Assert.AreEqual(manager.GetString(resName, inv), new StreamReader(manager.GetStream(resName, inv), Encoding.Unicode).ReadToEnd());
+        }
+
+        [Test]
+        public void InvalidBase64Test()
+        {
+            var resx = /*lang=xml*/
+                """
+                <root>
+                  <assembly alias="mscorlib" name="mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089" />
+                  <data name="InvalidBase64" type="System.Byte[], mscorlib">
+                    <value>some non-base64 content</value>
+                  </data>
+                </root>
+                """;
+
+            var set = ResXResourceSet.FromFileContents(resx);
+            set.SafeMode = true;
+            var node = (ResXDataNode)set.GetObject("InvalidBase64")!;
+
+            var manager = new ResXResourceManager("test");
+            manager.SetObject(node.Name, node);
+            AssertThrows<SerializationException>(() => manager.GetStream("InvalidBase64"));
+
+            manager.SafeMode = true;
+            using var stream = manager.GetStream("InvalidBase64");
+            Assert.IsInstanceOf<StringStream>(stream);
         }
 
         [Test]

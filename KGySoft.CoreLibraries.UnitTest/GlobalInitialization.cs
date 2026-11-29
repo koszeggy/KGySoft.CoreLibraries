@@ -75,7 +75,6 @@ namespace KGySoft.CoreLibraries
 #endif
 #if NETCOREAPP && !NETCOREAPP3_0_OR_GREATER
             typeof(Bitmap).RegisterTypeConverter<BitmapConverter>();
-            typeof(Icon).RegisterTypeConverter<IconConverter>();
 #endif
 #if NET8_0_OR_GREATER
             // Only for .NET 8+: enabling BinaryFormatter, which is used for the tests only (comparing functionality, payload sizes, performance, etc.)

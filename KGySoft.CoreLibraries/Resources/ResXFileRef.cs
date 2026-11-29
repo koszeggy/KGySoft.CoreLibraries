@@ -54,15 +54,14 @@ namespace KGySoft.Resources
     /// <para><strong>Incompatibility</strong> with <a href="https://learn.microsoft.com/en-us/dotnet/api/system.resources.resxfileref" target="_blank">System.Resources.ResXFileRef</a>:
     /// <list type="bullet">
     /// <item>The <see cref="ResXFileRef(string,Type,Encoding)">constructor</see> is incompatible with <a href="https://learn.microsoft.com/en-us/dotnet/api/system.resources.resxfileref" target="_blank">System.Resources.ResXFileRef</a>
-    /// implementation. Unlike in system version you must specify the type by a <see cref="Type"/> instance instead of a string.</item>
+    /// implementation. Unlike in system version, you must specify the type by a <see cref="Type"/> instance instead of a string.</item>
     /// </list></para>
     /// <para><strong>New features and improvements</strong> compared to <a href="https://learn.microsoft.com/en-us/dotnet/api/system.resources.resxfileref" target="_blank">System.Resources.ResXFileRef</a>:
     /// <list type="bullet">
     /// <item><term>Parsing</term><description>A string can be parsed to a <see cref="ResXFileRef"/> instance by <see cref="Parse"/> and <see cref="TryParse"/> methods.</description></item>
     /// </list></para>
     /// <note type="security">The <see cref="TypeConverter"/> that is assigned to the <see cref="ResXFileRef"/> type may load assemblies when its <see cref="TypeConverter.ConvertFrom(ITypeDescriptorContext,CultureInfo,object)">ConvertFrom</see> method is called.
-    /// The recommended way to retrieve a file resource is via the <see cref="ResXDataNode"/> class. Its <see cref="O:KGySoft.Resources.ResXDataNode.GetValueSafe">GetValueSafe</see> methods guarantees that no assembly is loaded
-    /// during the deserialization, including retrieving resources from file references.</note>
+    /// When using the <see cref="O:KGySoft.Resources.ResXDataNode.GetValueSafe">ResXDataNode.GetValueSafe</see> methods, it is not allowed to resolve file references.</note>
     /// </remarks>
     /// <seealso cref="ResXDataNode"/>
     /// <seealso cref="ResXResourceWriter"/>

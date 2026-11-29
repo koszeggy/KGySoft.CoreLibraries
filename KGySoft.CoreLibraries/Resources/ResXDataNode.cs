@@ -1601,7 +1601,7 @@ namespace KGySoft.Resources
                     Type type = value.GetType();
 
                     // in compatible mode converting any non-serializable derived MemoryStream type to an actual MemoryStream
-                    if (value is MemoryStream stream && type != typeof(MemoryStream) && !type.IsSerializable)
+                    if (value is MemoryStream stream && type != typeof(MemoryStream))
                     {
                         type = typeof(MemoryStream);
                         value = new MemoryStream(stream.ToArray());

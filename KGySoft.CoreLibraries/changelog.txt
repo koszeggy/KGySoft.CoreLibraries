@@ -107,6 +107,7 @@
        resource sets return an IDictionaryEnumerator, whose Value property is a CompiledResourceItem for compiled
        resources, rather than actual deserialized value. This is similar to the already existing behavior of
        returning ResXResourceDataNode instances for .resx resources in safe mode.
+  ! CloneValues property: now it applies compiled resources as well, not just .resx resuorces.
   + New IgnoreBinaryParseErrors property: Similar to the already existing IgnoreResXParseErrors property, but for
     compiled binary resources.
 ! ResXDataNode class:
