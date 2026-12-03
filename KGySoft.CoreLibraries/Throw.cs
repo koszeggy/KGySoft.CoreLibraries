@@ -137,6 +137,8 @@ namespace KGySoft
         [MethodImpl(MethodImplOptions.NoInlining)][ContractAnnotation("=> halt")][DoesNotReturn]internal static void BadImageFormatException(string message, Exception? inner = null) => throw CreateBadImageFormatException(message, inner);
         [MethodImpl(MethodImplOptions.NoInlining)][ContractAnnotation("=> halt")][DoesNotReturn]internal static T BadImageFormatException<T>(string message, Exception? inner = null) => throw CreateBadImageFormatException(message, inner);
 
+        [MethodImpl(MethodImplOptions.NoInlining)][ContractAnnotation("=> halt")][DoesNotReturn]internal static void EndOfStreamException() => throw CreateEndOfStreamException(Res.IOEndOfStream);
+        
         #endregion
 
         #region Private Methods
@@ -158,6 +160,7 @@ namespace KGySoft
         private static Exception CreatePlatformNotSupportedException(string message, Exception? inner = null) => new PlatformNotSupportedException(message, inner);
         private static Exception CreateFormatException(string message) => new FormatException(message);
         private static Exception CreateBadImageFormatException(string message, Exception? inner = null) => new BadImageFormatException(message, inner);
+        private static Exception CreateEndOfStreamException(string message) => new EndOfStreamException(message);
 
         #endregion
 

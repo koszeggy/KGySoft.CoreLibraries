@@ -20,6 +20,9 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
+using System.Resources;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Runtime.Serialization.Formatters.Binary;
 using System.Text;
 using System.Threading;
@@ -65,97 +68,108 @@ namespace KGySoft.Resources
 
         private const ResourceTypeCode startOfUserTypes = ResourceTypeCode.UserType;
         private const string unknownTypeName = "System.Resources.Extensions.UnknownType";
+        private const string defaultReaderName = "System.Resources.ResourceReader";
+        private const string defaultExtensionsReaderName = "System.Resources.Extensions.DeserializingResourceReader";
+        private const string defaultResourceSetName = "System.Resources.RuntimeResourceSet";
+        private const string defaultExtensionsResourceSetName = "System.Resources.Extensions.RuntimeResourceSet";
+        private const string resourceExtensionsAssemblyName = "System.Resources.Extensions";
 
         #endregion
 
         #region Fields
 
         private readonly BinaryReader reader;
+        private readonly UnmanagedMemoryStream? nativeStream;
         private readonly bool extensionsEnabled;
         private readonly ResourceSetVersion version;
         private readonly (string Name, Type? Type)[] types;
         private readonly long dataSectionOffset;
         private readonly Lock syncRoot = new();
 
-        private CompiledResourceSet? owner;
+        private StringKeyedDictionary<ResourceLocator>? resources;
 
         #endregion
 
         #region Properties
 
-        [SuppressMessage("ReSharper", "InconsistentlySynchronizedField", Justification = "False alarm, it is always in lock when accessed")]
-        internal BinaryReader Reader => reader;
         internal Lock SyncRoot => syncRoot;
+
+        internal StringKeyedDictionary<ResourceLocator>? Resources => resources;
+
+        [SuppressMessage("ReSharper", "InconsistentlySynchronizedField", Justification = "False alarm, the ctor (ReadName) is alright with no locks")]
+        internal long Position => reader.BaseStream.Position;
 
         #endregion
 
         #region Constructors
 
-        internal CompiledResourceReader(CompiledResourceSet resourceSet, BinaryReader br, bool useExtensions, out StringKeyedDictionary<ResourceLocator> resources)
+        private CompiledResourceReader(Stream stream)
         {
-            #region Local Methods
+            reader = new BinaryReader(stream);
 
-            static string ReadName(BinaryReader reader, long namePosition, out int dataOffset)
+#if NETFRAMEWORK || NETSTANDARD2_0
+            if (!EnvironmentHelper.IsPartiallyTrustedDomain)
+#endif
             {
-                long pos = reader.BaseStream.Position;
-                reader.BaseStream.Seek(namePosition, SeekOrigin.Begin);
-                int byteLen = reader.Read7BitInt();
-                if (byteLen < 0)
-                    Throw.BadImageFormatException(Res.ResourcesCompiledStreamInvalid);
-
-                // Cannot use reader.ReadString, because the resource name is in UTF-16.
-                // TODO: If little endian and fully trusted domain, use UnmanagedMemoryStream directly
-                byte[] bytes = reader.ReadBytes(byteLen);
-                if (bytes.Length != byteLen)
-                    Throw.BadImageFormatException(Res.ResourcesCompiledStreamInvalid);
-                dataOffset = reader.ReadInt32();
-                if (dataOffset < 0)
-                    Throw.BadImageFormatException(Res.ResourcesCompiledStreamInvalid);
-                reader.BaseStream.Position = pos;
-                return Encoding.Unicode.GetString(bytes);
+                nativeStream = stream as UnmanagedMemoryStream;
             }
-
-            #endregion
-
-            Debug.Assert(br.BaseStream is UnmanagedMemoryStream, "br.BaseStream is expected to be an UnmanagedMemoryStream");
-            owner = resourceSet;
-            reader = br;
-            extensionsEnabled = useExtensions;
 
             try
             {
-                // The magic number, resource manager version, reader and resource set type names are already read before calling this ctor.
-                version = (ResourceSetVersion)reader.ReadInt32();
+                // Checking the header, including the desired reader and resource set type.
+                // The stream reader.BaseStream.Position of the reader is after these entries when creating the resource set.
+                int id = ReadInt32();
+                if (id != ResourceManager.MagicNumber)
+                    Throw.BadImageFormatException(Res.ResourcesCompiledStreamInvalid);
+                int headerVersion = ReadInt32();
+                if (headerVersion <= 0)
+                    Throw.BadImageFormatException(Res.ResourcesCompiledStreamInvalid);
+
+                // Checking reader and set types. Allowing default types only.
+                // NOTE: If System.Resources.ResourceManager.AllowCustomResourceTypes (app context switch, default: true) gets true,
+                // the type names are resolved by the unsafe Type.GetType. We don't allow custom types, because we cannot guarantee that
+                // a custom reader and/or resource set can handle resources safely, and they have no API to get a wrapper in safe mode either.
+                int numBytesToSkip = ReadInt32();
+                long endPosition = stream.Position + numBytesToSkip;
+                string readerTypeName = ReadString();
+                if (!IsDefaultReader(readerTypeName, out extensionsEnabled))
+                    Throw.NotSupportedException(Res.ResourcesCustomCompiledReaderNotSupported(readerTypeName));
+                string resSetTypeName = ReadString();
+                if (!IsDefaultResourceSet(resSetTypeName))
+                    Throw.NotSupportedException(Res.ResourcesCustomCompiledSetNotSupported(resSetTypeName));
+
+                stream.Seek(endPosition, SeekOrigin.Begin);
+                version = (ResourceSetVersion)ReadInt32();
                 if (version is not (ResourceSetVersion.V1 or ResourceSetVersion.V2))
                     Throw.NotSupportedException(Res.ResourcesCompiledSetVersionNotSupported((int)version));
 
-                int count = reader.ReadInt32();
+                int count = ReadInt32();
                 if (count < 0)
                     Throw.BadImageFormatException(Res.ResourcesCompiledStreamInvalid);
 
                 resources = new StringKeyedDictionary<ResourceLocator>(count);
 
                 // Types: Reading only the names without resolving them.
-                int typesCount = reader.ReadInt32();
+                int typesCount = ReadInt32();
                 if (typesCount < 0)
                     Throw.BadImageFormatException(Res.ResourcesCompiledStreamInvalid);
 
                 types = new (string, Type?)[typesCount];
                 for (int i = 0; i < typesCount; i++)
-                    types[i].Name = reader.ReadString();
+                    types[i].Name = ReadString();
 
                 // Here start the name hashes aligned to 8 bytes. We skip this part, because we read all names,
                 // so we don't need to rely on the custom hash implementation. We temporarily skip the names as well,
                 // because we need to read the name section offset first, which is after the names.
-                long pos = reader.BaseStream.Position;
+                long pos = stream.Position;
                 long offset = count * 8; // * 8: count x hash + count x name position
                 int alignedPos = (int)pos & 7;
                 if (alignedPos != 0)
                     offset += 8 - alignedPos;
 
-                reader.BaseStream.Seek(offset, SeekOrigin.Current);
-                dataSectionOffset = reader.ReadInt32();
-                long nameSectionOffset = reader.BaseStream.Position;
+                stream.Seek(offset, SeekOrigin.Current);
+                dataSectionOffset = ReadInt32();
+                long nameSectionOffset = stream.Position;
                 if (dataSectionOffset < nameSectionOffset)
                     Throw.BadImageFormatException(Res.ResourcesCompiledStreamInvalid);
 
@@ -164,18 +178,19 @@ namespace KGySoft.Resources
                 // dictionary (the 3rd one is when the ResourceLocator is set back in the cache). Also, the second hashing must follow a very strict implementation,
                 // combined with a binary search and a custom equality check between a string and an unmanaged memory section. So we read the names along with the resource locations initially.
                 // The locators are not replaced anymore, only their Value might be set. It also makes full enumerations more performant.
-                reader.BaseStream.Seek(-(count + 1) * 4, SeekOrigin.Current);
+                stream.Seek(-(count + 1) * 4, SeekOrigin.Current);
                 for (int i = 0; i < count; i++)
                 {
-                    int namePosition = reader.ReadInt32();
+                    int namePosition = ReadInt32();
                     if (namePosition < 0)
                         Throw.BadImageFormatException(Res.ResourcesCompiledStreamInvalid);
-                    resources[ReadName(reader, nameSectionOffset + namePosition, out int dataOffset)] = new ResourceLocator(dataOffset);
+                    resources[ReadName(nameSectionOffset + namePosition, out int dataOffset)] = new ResourceLocator(dataOffset);
                 }
             }
             catch (Exception e) when (!e.IsCritical())
             {
                 resources = null!;
+                stream.Close();
                 Throw.BadImageFormatException(Res.ResourcesCompiledStreamInvalid, e);
             }
         }
@@ -184,13 +199,85 @@ namespace KGySoft.Resources
 
         #region Methods
 
+        #region Static Methods
+
+        #region Internal Methods
+
+        /// <summary>
+        /// Similar to ManifestBasedResourceGroveler.CreateResourceSet.
+        /// Security fix: not using Type.GetType for custom resource reader and resource set types. Actually not allowing any custom reader/set types.
+        /// If that was needed, we could use some expected types like in the safe-mode serializers that could be configured in HybridResourceManager, for example.
+        /// </summary>
+        internal static CompiledResourceSet CreateResourceSet(Stream stream)
+        {
+            Debug.Assert(stream.CanSeek, "Expected to be called with a manifest resource stream, which is seekable");
+            var reader = new CompiledResourceReader(stream);
+            return new CompiledResourceSet(reader);
+        }
+
+        #endregion
+
+        #region Private  Methods
+
+        /// <summary>
+        /// Gets whether the specified reader type name is one of the default compiled resource reader types.
+        /// Typical values:
+        /// - System.Resources.ResourceReader, mscorlib, Version=2.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089
+        /// - System.Resources.ResourceReader, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089
+        /// - System.Resources.Extensions.DeserializingResourceReader, System.Resources.Extensions, Version=4.0.0.0, Culture=neutral, PublicKeyToken=cc7b13ffcd2ddd51
+        /// </summary>
+        private static bool IsDefaultReader(string readerTypeName, out bool enableExtensions)
+        {
+            // This would not work for generics, but the expected type names are not generic.
+            var segment = new StringSegmentInternal(readerTypeName);
+            segment.TryGetNextSegment(',', out StringSegmentInternal typeName);
+            segment.TryGetNextSegment(',', out StringSegmentInternal asmName);
+            typeName.TrimEnd();
+            asmName.Trim();
+            enableExtensions = false;
+
+            if (typeName.Equals(defaultReaderName))
+                return asmName.Length == 0 || asmName.EqualsOrdinalIgnoreCase(AssemblyResolver.MscorlibName);
+
+            if (!typeName.Equals(defaultExtensionsReaderName) || (asmName.Length != 0 && !asmName.EqualsOrdinalIgnoreCase(resourceExtensionsAssemblyName)))
+                return false;
+
+            enableExtensions = true;
+            return true;
+        }
+
+        /// <summary>
+        /// Gets whether the specified resource set type name is one of the default compiled resource set types.
+        /// Typical values:
+        /// - System.Resources.RuntimeResourceSet
+        /// - System.Resources.Extensions.RuntimeResourceSet, System.Resources.Extensions, Version=4.0.0.0, Culture=neutral, PublicKeyToken=cc7b13ffcd2ddd51
+        /// </summary>
+        private static bool IsDefaultResourceSet(string resSetTypeName)
+        {
+            // This would not work for generics, but the expected type names are not generic.
+            var segment = new StringSegmentInternal(resSetTypeName);
+            segment.TryGetNextSegment(',', out StringSegmentInternal typeName);
+            segment.TryGetNextSegment(',', out StringSegmentInternal asmName);
+            typeName.TrimEnd();
+            asmName.Trim();
+
+            return typeName.Equals(defaultResourceSetName) && (asmName.Length == 0 || asmName.EqualsOrdinalIgnoreCase(AssemblyResolver.MscorlibName))
+                || typeName.Equals(defaultExtensionsResourceSetName) && (asmName.Length == 0 || asmName.EqualsOrdinalIgnoreCase(resourceExtensionsAssemblyName));
+        }
+
+        #endregion
+
+        #endregion
+
+        #region Instance Methods
+
         #region Public Methods
 
         public void Dispose()
         {
-            if (owner is null)
+            if (resources is null)
                 return;
-            owner = null;
+            resources = null;
             reader.Close();
         }
 
@@ -262,7 +349,7 @@ namespace KGySoft.Resources
                 ResourceTypeCode typeCode;
                 if (version == ResourceSetVersion.V1)
                 {
-                    int typeIndex = reader.Read7BitInt();
+                    int typeIndex = Read7BitInt();
                     if (typeIndex == -1)
                         return new CompiledResourceItem(name, null);
                     typeName = types[typeIndex].Name;
@@ -270,7 +357,7 @@ namespace KGySoft.Resources
                 }
                 else // if (version == ResourceSetVersion.V2)
                 {
-                    typeCode = (ResourceTypeCode)reader.Read7BitInt();
+                    typeCode = (ResourceTypeCode)Read7BitInt();
                     if (typeCode == ResourceTypeCode.Null)
                         return new CompiledResourceItem(name, null);
                     typeName = typeCode < startOfUserTypes
@@ -294,22 +381,22 @@ namespace KGySoft.Resources
                     {
                         return typeCode switch
                         {
-                            ResourceTypeCode.String => reader.ReadString(),
-                            ResourceTypeCode.Boolean => reader.ReadBoolean(),
-                            ResourceTypeCode.Char => (char)reader.ReadUInt16(),
-                            ResourceTypeCode.Byte => reader.ReadByte(),
-                            ResourceTypeCode.SByte => reader.ReadSByte(),
-                            ResourceTypeCode.Int16 => reader.ReadInt16(),
-                            ResourceTypeCode.UInt16 => reader.ReadUInt16(),
-                            ResourceTypeCode.Int32 => reader.ReadInt32(),
-                            ResourceTypeCode.UInt32 => reader.ReadUInt32(),
-                            ResourceTypeCode.Int64 => reader.ReadInt64(),
-                            ResourceTypeCode.UInt64 => reader.ReadUInt64(),
-                            ResourceTypeCode.Single => reader.ReadSingle(),
-                            ResourceTypeCode.Double => reader.ReadDouble(),
-                            ResourceTypeCode.Decimal => reader.ReadDecimal(),
-                            ResourceTypeCode.DateTime => DateTime.FromBinary(reader.ReadInt64()),
-                            ResourceTypeCode.TimeSpan => new TimeSpan(reader.ReadInt64()),
+                            ResourceTypeCode.String => ReadString(),
+                            ResourceTypeCode.Boolean => ReadBoolean(),
+                            ResourceTypeCode.Char => (char)ReadUInt16(),
+                            ResourceTypeCode.Byte => ReadByte(),
+                            ResourceTypeCode.SByte => ReadSByte(),
+                            ResourceTypeCode.Int16 => ReadInt16(),
+                            ResourceTypeCode.UInt16 => ReadUInt16(),
+                            ResourceTypeCode.Int32 => ReadInt32(),
+                            ResourceTypeCode.UInt32 => ReadUInt32(),
+                            ResourceTypeCode.Int64 => ReadInt64(),
+                            ResourceTypeCode.UInt64 => ReadUInt64(),
+                            ResourceTypeCode.Single => ReadSingle(),
+                            ResourceTypeCode.Double => ReadDouble(),
+                            ResourceTypeCode.Decimal => ReadDecimal(),
+                            ResourceTypeCode.DateTime => DateTime.FromBinary(ReadInt64()),
+                            ResourceTypeCode.TimeSpan => new TimeSpan(ReadInt64()),
                             _ => null! // not possible, just to suppress the warning
                         };
                     }
@@ -318,25 +405,16 @@ namespace KGySoft.Resources
                     {
                         // V2+ types
                         case ResourceTypeCode.ByteArray:
-                            int len = reader.ReadInt32();
-                            if (len < 0 || len > reader.BaseStream.Length)
-                                Throw.BadImageFormatException(Res.ResourcesCompiledStreamInvalid);
-                            return reader.ReadBytes(len);
+                            int len = ReadInt32();
+                            return ReadBytes(len);
 
                         case ResourceTypeCode.Stream: // produced by ResXFileRef nodes with MemoryStream type
-                            len = reader.ReadInt32();
-                            if (len < 0 || len > reader.BaseStream.Length - reader.BaseStream.Position)
-                                Throw.BadImageFormatException(Res.ResourcesCompiledStreamInvalid);
+                            len = ReadInt32();
+                            if (nativeStream is not UnmanagedMemoryStream ums)
+                                return new MemoryStream(ReadBytes(len));
 
-#if NETFRAMEWORK || NETSTANDARD2_0
-#warning test if this is alright, or the UnmanagedMemoryStream returning branch should be in another method
-                            if (EnvironmentHelper.IsPartiallyTrustedDomain)
-                                return new MemoryStream(reader.ReadBytes(len));
-#endif
-                            var ums = (UnmanagedMemoryStream)reader.BaseStream;
                             if (len > ums.Length - ums.Position)
                                 Throw.BadImageFormatException(Res.ResourcesCompiledStreamInvalid);
-
                             unsafe { return new UnmanagedMemoryStream(ums.PositionPointer, len, len, FileAccess.Read); }
 
                         default:
@@ -364,7 +442,7 @@ namespace KGySoft.Resources
                 reader.BaseStream.Position = pos;
                 int len = typeCode switch
                 {
-                    ResourceTypeCode.String => reader.Read7BitInt(),
+                    ResourceTypeCode.String => Read7BitInt(),
                     ResourceTypeCode.Boolean or ResourceTypeCode.Byte or ResourceTypeCode.SByte => 1,
                     ResourceTypeCode.Char or ResourceTypeCode.Int16 or ResourceTypeCode.UInt16 => 2,
                     ResourceTypeCode.Int32 or ResourceTypeCode.UInt32 => 4,
@@ -374,20 +452,50 @@ namespace KGySoft.Resources
                     ResourceTypeCode.Decimal => 16,
                     ResourceTypeCode.DateTime => 8,
                     ResourceTypeCode.TimeSpan => 8,
-                    ResourceTypeCode.ByteArray or ResourceTypeCode.Stream => reader.ReadInt32(),
-                    _ => extensionsEnabled ? reader.Read7BitInt() : GetBinaryFormattedLength()
+                    ResourceTypeCode.ByteArray or ResourceTypeCode.Stream => ReadInt32(),
+                    _ => extensionsEnabled ? Read7BitInt() : GetBinaryFormattedLength()
                 };
 
-                if (len < 0 || len > reader.BaseStream.Length - reader.BaseStream.Position)
-                    Throw.BadImageFormatException(Res.ResourcesCompiledStreamInvalid);
+                if (nativeStream is not UnmanagedMemoryStream ums)
+                    return new MemoryStream(ReadBytes(len));
 
-#if NETFRAMEWORK || NETSTANDARD2_0
-#warning test if this is alright, or the UnmanagedMemoryStream returning branch should be in another method
-                if (EnvironmentHelper.IsPartiallyTrustedDomain)
-                    return new MemoryStream(reader.ReadBytes(len));
-#endif
-                var ums = (UnmanagedMemoryStream)reader.BaseStream;
                 unsafe { return new UnmanagedMemoryStream(ums.PositionPointer, len, len, FileAccess.Read); }
+            }
+        }
+
+        [SuppressMessage("ReSharper", "InconsistentlySynchronizedField", Justification = "False alarm, the ctor (ReadString) is alright with no locks")]
+        internal int Read7BitInt()
+        {
+            if (nativeStream is not UnmanagedMemoryStream ums || ums.Position >= ums.Length)
+                return reader.Read7BitInt();
+
+            unsafe
+            {
+                byte* pos = ums.PositionPointer;
+                byte* eof = pos + (ums.Length - ums.Position);
+
+                int result = 0;
+                int shift = 0;
+                while (true)
+                {
+                    // Check for a corrupted stream. Max 4 * 7 bits are valid
+                    if (shift == 35)
+                        Throw.FormatException(Res.FormatBad7BitInt);
+
+                    int b = *pos;
+                    result |= (b & 0x7F) << shift;
+                    shift += 7;
+                    pos++;
+
+                    if ((b & 0x80) == 0)
+                        break;
+
+                    if (pos == eof)
+                        Throw.EndOfStreamException();
+                }
+
+                ums.PositionPointer = pos;
+                return result;
             }
         }
 
@@ -395,12 +503,45 @@ namespace KGySoft.Resources
 
         #region Private Methods
 
+        [SuppressMessage("ReSharper", "InconsistentlySynchronizedField", Justification = "False alarm, called from the ctor only")]
+        private string ReadName(long namePosition, out int dataOffset)
+        {
+            long pos = Position;
+            reader.BaseStream.Seek(namePosition, SeekOrigin.Begin);
+            int byteLen = Read7BitInt();
+            string result;
+
+            if (nativeStream is UnmanagedMemoryStream ums)
+            {
+                if (byteLen < 0 || ums.Position + byteLen > ums.Length)
+                    Throw.BadImageFormatException(Res.ResourcesCompiledStreamInvalid);
+                unsafe
+                {
+                    result = BitConverter.IsLittleEndian
+                        ? new String((char*)ums.PositionPointer, 0, byteLen >> 1)
+                        : new String((sbyte*)ums.PositionPointer, 0, byteLen, Encoding.Unicode);
+                }
+
+                ums.Seek(byteLen, SeekOrigin.Current);
+            }
+            else
+            {
+                // Cannot use ReadString, because the resource name is in UTF-16.
+                byte[] bytes = ReadBytes(byteLen);
+                Debug.Assert(bytes.Length == byteLen, "EOF was validated above");
+                result = Encoding.Unicode.GetString(bytes);
+            }
+
+            dataOffset = ReadInt32();
+            if (dataOffset < 0)
+                Throw.BadImageFormatException(Res.ResourcesCompiledStreamInvalid);
+            reader.BaseStream.Position = pos;
+            return result;
+        }
+
         private object? DeserializeObject(string name, int typeIndex, bool safeMode, CompiledResourceFormat format, Type? expectedType = null)
         {
-#if NET45_OR_GREATER || !NETFRAMEWORK
             Debug.Assert(syncRoot.IsHeldByCurrentThread);
-#endif
-
             if (safeMode && format == CompiledResourceFormat.BinaryFormatter)
                 Throw.SerializationException(Res.ResourcesBinaryFormatterSafeModeNotSupported(name));
 
@@ -409,11 +550,11 @@ namespace KGySoft.Resources
             switch (format)
             {
                 case CompiledResourceFormat.BinaryFormatter:
-                    int length = extensionsEnabled ? reader.Read7BitInt() : GetBinaryFormattedLength();
+                    int length = extensionsEnabled ? Read7BitInt() : GetBinaryFormattedLength();
                     if (length < 0)
                         Throw.BadImageFormatException(Res.ResourcesCompiledStreamInvalid);
 
-                    long originalPosition = reader.BaseStream.Position;
+                    long originalPosition = Position;
                     value = ReadBinaryFormattedObject(name);
 
                     // updating the type if it was not specified (only when extensions are enabled)
@@ -421,17 +562,13 @@ namespace KGySoft.Resources
                         type = types[typeIndex].Type = value?.GetType() ?? typeof(object);
 
                     // ensuring that BF reads the whole stream
-                    long bytesRead = reader.BaseStream.Position - originalPosition;
+                    long bytesRead = Position - originalPosition;
                     if (bytesRead != length)
                         Throw.BadImageFormatException(Res.ResourcesCompiledStreamInvalid);
                     break;
 
                 case CompiledResourceFormat.TypeConverterByteArray:
-                    length = reader.Read7BitInt();
-
-                    // We could actually use GetBinaryFormattedLength to validate the length, but this is just a quick safeguard against a possible OutOfMemoryException attack
-                    if (length < 0 || length > reader.BaseStream.Length - reader.BaseStream.Position)
-                        Throw.BadImageFormatException(Res.ResourcesCompiledStreamInvalid);
+                    length = Read7BitInt();
 
                     // Handling MemoryStream like this is not supported by System.ResourceManager.
                     // This is how we can handle a MemoryStream embedded into a .resx file with byte[] mimetype (not supported by .NET Framework, which produces a null resource in such case).
@@ -439,12 +576,12 @@ namespace KGySoft.Resources
                     if (!converter.CanConvertFrom(typeof(byte[])))
                         Throw.InvalidOperationException(Res.ResourcesConvertFromByteArrayNotSupported(name, converter.GetType()));
 
-                    byte[] data = reader.ReadBytes(length);
+                    byte[] data = ReadBytes(length);
                     value = converter.ConvertFrom(data);
                     break;
 
                 case CompiledResourceFormat.TypeConverterString:
-                    string stringData = reader.ReadString();
+                    string stringData = ReadString();
 
                     // Special handling for byte[], if no assembly alias was specified in the .resx file, so the compiler created a TypeConverterString entry for it
                     if (type == Reflector.ByteArrayType && (value = ResXCommon.FromBase64(stringData)) != null)
@@ -458,21 +595,19 @@ namespace KGySoft.Resources
                     break;
 
                 case CompiledResourceFormat.StreamConstructor:
-                    length = reader.Read7BitInt();
-                    if (length < 0 || length > reader.BaseStream.Length - reader.BaseStream.Position)
-                        Throw.BadImageFormatException(Res.ResourcesCompiledStreamInvalid);
+                    length = Read7BitInt();
                     Stream stream;
 
-#if NETFRAMEWORK || NETSTANDARD2_0
-                    if (EnvironmentHelper.IsPartiallyTrustedDomain)
+                    if (nativeStream is not UnmanagedMemoryStream ums)
                     {
-                        byte[] bytes = reader.ReadBytes(length);
+                        byte[] bytes = ReadBytes(length);
                         stream = new MemoryStream(bytes, false);
                     }
                     else
-#endif
                     {
-                        unsafe { stream = new UnmanagedMemoryStream(((UnmanagedMemoryStream)reader.BaseStream).PositionPointer, length, length, FileAccess.Read); }
+                        if (length < 0 || length > reader.BaseStream.Length - Position)
+                            Throw.BadImageFormatException(Res.ResourcesCompiledStreamInvalid);
+                        unsafe { stream = new UnmanagedMemoryStream(ums.PositionPointer, length, length, FileAccess.Read); }
                     }
 
                     value = Reflector.CreateInstance(type, stream);
@@ -535,10 +670,7 @@ namespace KGySoft.Resources
         [SuppressMessage("ReSharper", "ReturnTypeCanBeNotNullable", Justification = "False alarm, the deserialized value can be null by IObjectReference.GetRealObject")]
         private object? ReadBinaryFormattedObject(string name)
         {
-#if NET45_OR_GREATER || !NETFRAMEWORK
             Debug.Assert(syncRoot.IsHeldByCurrentThread);
-#endif
-            Debug.Assert(!owner!.SafeMode);
             using var surrogate = new CustomSerializerSurrogateSelector { IgnoreNonExistingFields = true };
             BinaryFormatter formatter = new()
             {
@@ -550,7 +682,7 @@ namespace KGySoft.Resources
             try
 #endif
             {
-                return formatter.Deserialize(reader.BaseStream);
+                return formatter.Deserialize(nativeStream ?? reader.BaseStream);
             }
 #if NET9_0_OR_GREATER
             catch (PlatformNotSupportedException e)
@@ -572,13 +704,11 @@ namespace KGySoft.Resources
         /// </summary>
         private int GetBinaryFormattedLength()
         {
-#if NET45_OR_GREATER || !NETFRAMEWORK
             Debug.Assert(syncRoot.IsHeldByCurrentThread);
-#endif
-            Stream stream = reader.BaseStream;
+            Stream stream = nativeStream ?? reader.BaseStream;
             long pos = stream.Position;
             long end = stream.Length;
-            foreach (ResourceLocator locator in owner?.ResourcesInternal?.Values ?? Throw.ObjectDisposedException<ICollection<ResourceLocator>>())
+            foreach (ResourceLocator locator in resources?.Values ?? Throw.ObjectDisposedException<ICollection<ResourceLocator>>())
             {
                 long dataPos = dataSectionOffset + locator.DataPosition;
                 if (dataPos > pos && dataPos < end)
@@ -587,6 +717,120 @@ namespace KGySoft.Resources
 
             return (int)(end - pos);
         }
+
+        [MethodImpl(MethodImpl.AggressiveInlining)]
+        private byte ReadByte()
+        {
+            // position is checked to throw always the same exception on EOF, and because Seek does not validate the length
+            if (nativeStream is not UnmanagedMemoryStream ums || ums.Position >= ums.Length)
+                return reader.ReadByte();
+
+            // Seek is faster than Position++, because the latter validates the stream status twice
+            ums.Seek(1, SeekOrigin.Current);
+            unsafe { return *(ums.PositionPointer - 1); }
+        }
+
+        [MethodImpl(MethodImpl.AggressiveInlining)]
+        private short ReadInt16()
+        {
+            if (!BitConverter.IsLittleEndian || nativeStream is not UnmanagedMemoryStream ums || ums.Position > ums.Length - 2)
+                return reader.ReadInt16();
+
+            ums.Seek(2, SeekOrigin.Current);
+            unsafe { return ums.PositionPointer[-2].ReadUnaligned<short>(); }
+        }
+
+        [MethodImpl(MethodImpl.AggressiveInlining)]
+        [SuppressMessage("ReSharper", "InconsistentlySynchronizedField", Justification = "False alarm, the ctor is alright with no locks")]
+        private int ReadInt32()
+        {
+            if (!BitConverter.IsLittleEndian || nativeStream is not UnmanagedMemoryStream ums || ums.Position > ums.Length - 4)
+                return reader.ReadInt32();
+
+            ums.Seek(4, SeekOrigin.Current);
+            unsafe { return ums.PositionPointer[-4].ReadUnaligned<int>(); }
+        }
+
+        [MethodImpl(MethodImpl.AggressiveInlining)]
+        private long ReadInt64()
+        {
+            if (!BitConverter.IsLittleEndian || nativeStream is not UnmanagedMemoryStream ums || ums.Position > ums.Length - 8)
+                return reader.ReadInt64();
+
+            ums.Seek(8, SeekOrigin.Current);
+            unsafe { return ums.PositionPointer[-8].ReadUnaligned<long>(); }
+        }
+
+        private sbyte ReadSByte() => (sbyte)ReadByte();
+        private bool ReadBoolean() => ReadByte() != 0;
+        private ushort ReadUInt16() => (ushort)ReadInt16();
+        private uint ReadUInt32() => (uint)ReadInt32();
+        private ulong ReadUInt64() => (ulong)ReadInt64();
+
+        private float ReadSingle()
+        {
+            if (!BitConverter.IsLittleEndian || nativeStream is not UnmanagedMemoryStream ums || ums.Position > ums.Length - 4)
+                return reader.ReadSingle();
+
+            ums.Seek(4, SeekOrigin.Current);
+            unsafe { return ums.PositionPointer[-4].ReadUnaligned<float>(); }
+        }
+
+        private double ReadDouble()
+        {
+            if (!BitConverter.IsLittleEndian || nativeStream is not UnmanagedMemoryStream ums || ums.Position > ums.Length - 8)
+                return reader.ReadDouble();
+
+            unsafe { return ums.PositionPointer[0].ReadUnaligned<double>(); }
+        }
+
+        private decimal ReadDecimal()
+        {
+            if (!BitConverter.IsLittleEndian || nativeStream is not UnmanagedMemoryStream ums || ums.Position > ums.Length - 16)
+                return reader.ReadDecimal();
+
+            unsafe { return ums.PositionPointer[0].As<byte, decimal>(); }
+        }
+
+        private string ReadString()
+        {
+            if (nativeStream is not UnmanagedMemoryStream ums)
+                return reader.ReadString();
+
+            int length = Read7BitInt();
+#if NET46_OR_GREATER || !NETFRAMEWORK
+            if (length < 0 || ums.Position + length > ums.Length)
+                Throw.BadImageFormatException(Res.ResourcesCompiledStreamInvalid);
+            string result;
+            unsafe { result = Encoding.UTF8.GetString(ums.PositionPointer, length); }
+            ums.Seek(length, SeekOrigin.Current);
+#else
+            string result = Encoding.UTF8.GetString(ReadBytes(length));
+#endif
+            return result;
+        }
+
+        [SuppressMessage("ReSharper", "InconsistentlySynchronizedField", Justification = "False alarm, the ctor (ReadName) is alright with no locks")]
+        private byte[] ReadBytes(int length)
+        {
+            // validating even when using BinaryReader.ReadBytes, because that allows specifying a length too large
+            if (length < 0 || length > reader.BaseStream.Length - Position)
+                Throw.BadImageFormatException(Res.ResourcesCompiledStreamInvalid);
+            if (nativeStream is not UnmanagedMemoryStream ums)
+                return reader.ReadBytes(length);
+
+#if NET5_0_OR_GREATER
+            byte[] result = GC.AllocateUninitializedArray<byte>(length);
+#else
+            var result = new byte[length];
+#endif
+
+            unsafe { Marshal.Copy((IntPtr)ums.PositionPointer, result, 0, length); }
+            ums.Seek(length, SeekOrigin.Current);
+            return result;
+        }
+
+        #endregion
 
         #endregion
 

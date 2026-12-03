@@ -157,6 +157,9 @@ namespace KGySoft
         /// <summary>The stream contains an invalid 7 bit encoded integer.</summary>
         internal static string FormatBad7BitInt => Get("Format_Bad7BitInt");
 
+        /// <summary>Unable to read beyond the end of the stream.</summary>
+        internal static string IOEndOfStream => Get("IO_EndOfStream");
+
         #endregion
 
         #region General Internal

@@ -352,6 +352,9 @@ Hit rate: {8:P2}</value>
   <data name="Format_Bad7BitInt" xml:space="preserve">
     <value>The stream contains an invalid 7 bit encoded integer.</value>
   </data>
+  <data name="IO_EndOfStream" xml:space="preserve">
+    <value>Unable to read beyond the end of the stream.</value>
+  </data>
   <data name="ICollection_CopyToDestArrayShort" xml:space="preserve">
     <value>Destination array is not long enough to copy all the items in the collection. Check array index and length.</value>
   </data>

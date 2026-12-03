@@ -58,6 +58,23 @@ namespace System.Threading
 
 #if NET45_OR_GREATER || !NETFRAMEWORK
         internal bool IsHeldByCurrentThread => Monitor.IsEntered(this);
+#else
+        internal bool IsHeldByCurrentThread
+        {
+            get
+            {
+                try
+                {
+                    // Not too nice, but does not really matter as this property is accessed in Debug.Assert only.
+                    Monitor.Wait(this, 0);
+                    return true;
+                }
+                catch (SynchronizationLockException)
+                {
+                    return false;
+                }
+            }
+        }
 #endif
 
         #endregion

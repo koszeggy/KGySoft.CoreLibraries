@@ -124,9 +124,7 @@ namespace KGySoft.Resources
         internal CompiledResourceItem(CompiledResourceReader reader, string name, string typeName, ResourceTypeCode typeCode, bool isExtendedFormat)
             : this(name, typeName)
         {
-#if NET45_OR_GREATER || !NETFRAMEWORK
             Debug.Assert(reader.SyncRoot.IsHeldByCurrentThread);
-#endif
             this.reader = reader;
             this.typeCode = typeCode;
             switch (typeCode)
@@ -140,14 +138,14 @@ namespace KGySoft.Resources
                     break;
 
                 case >= ResourceTypeCode.UserType:
-                    CompiledResourceFormat format = isExtendedFormat ? (CompiledResourceFormat)reader.Reader.Read7BitInt() : CompiledResourceFormat.BinaryFormatter;
+                    CompiledResourceFormat format = isExtendedFormat ? (CompiledResourceFormat)reader.Read7BitInt() : CompiledResourceFormat.BinaryFormatter;
                     if (format is < CompiledResourceFormat.BinaryFormatter or > CompiledResourceFormat.StreamConstructor)
                         Throw.BadImageFormatException(Res.ResourcesCompiledStreamInvalid);
                     state[sectionFormat] = (int)format;
                     break;
             }
 
-            dataPosition = reader.Reader.BaseStream.Position;
+            dataPosition = reader.Position;
         }
 
         #endregion

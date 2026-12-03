@@ -1403,16 +1403,9 @@ namespace KGySoft.Resources
                         // otherwise, disposed state is checked by ResXResourceSet
                         if (source == ResourceManagerSources.CompiledOnly && resxResources.IsDisposed)
                             Throw.ObjectDisposedException();
-                        try
-                        {
-                            //compiled = base.InternalGetResourceSet(currentCultureInfo, ctx.Behavior != ResourceSetRetrieval.GetIfAlreadyLoaded, false);
-                            compiled = GetCompiledResourceSet(currentCultureInfo);
-                        }
-                        catch (FileNotFoundException) when (!RuntimeFeature.IsDynamicCodeSupported)
-                        {
-#warning remove this, no longer occurs
-                            Throw.PlatformNotSupportedException(Res.ResourcesUnsupportedCompiledResourcesAot);
-                        }
+                        
+                        //compiled = base.InternalGetResourceSet(currentCultureInfo, ctx.Behavior != ResourceSetRetrieval.GetIfAlreadyLoaded, false);
+                        compiled = GetCompiledResourceSet(currentCultureInfo);
                     }
 
                     // result found
@@ -1751,7 +1744,7 @@ namespace KGySoft.Resources
                 Stream? stream = asm.GetManifestResourceStream(resName) ?? GetStreamCaseInsensitive(asm, resName);
                 if (stream == null)
                     return null;
-                return CompiledResourceSet.Create(stream);
+                return CompiledResourceReader.CreateResourceSet(stream);
             }
             catch (Exception e) when (!e.IsCritical())
             {

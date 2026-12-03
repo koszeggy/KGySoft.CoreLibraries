@@ -17,12 +17,9 @@
 
 using System.Collections;
 using System.Collections.Generic;
-using System.IO;
 using System.Resources;
 
 using KGySoft.Collections;
-using KGySoft.CoreLibraries;
-using KGySoft.Reflection;
 
 #endregion
 
@@ -113,7 +110,7 @@ namespace KGySoft.Resources
             internal CompiledResourceEnumerator(CompiledResourceSet owner)
             {
                 this.owner = owner;
-                StringKeyedDictionary<ResourceLocator>? data = owner.resources;
+                StringKeyedDictionary<ResourceLocator>? data = owner.Resources;
                 if (data == null)
                     Throw.ObjectDisposedException();
                 wrappedEnumerator = data.GetEnumerator();
@@ -150,21 +147,10 @@ namespace KGySoft.Resources
 
         #endregion
 
-        #region Constants
-
-        private const string defaultReaderName = "System.Resources.ResourceReader";
-        private const string defaultExtensionsReaderName = "System.Resources.Extensions.DeserializingResourceReader";
-        private const string defaultResourceSetName = "System.Resources.RuntimeResourceSet";
-        private const string defaultExtensionsResourceSetName = "System.Resources.Extensions.RuntimeResourceSet";
-        private const string resourceExtensionsAssemblyName = "System.Resources.Extensions";
-
-        #endregion
-
         #region Fields
 
         private bool safeMode;
         private bool cloneValues = true;
-        private StringKeyedDictionary<ResourceLocator>? resources;
         private StringKeyedDictionary<ResourceLocator>? resourcesIgnoreCase;
         private CompiledResourceReader? resReader;
 
@@ -179,7 +165,7 @@ namespace KGySoft.Resources
             get => cloneValues;
             set
             {
-                if (resources == null)
+                if (Resources == null)
                     Throw.ObjectDisposedException();
                 cloneValues = value;
             }
@@ -190,7 +176,7 @@ namespace KGySoft.Resources
             get => safeMode;
             set
             {
-                if (resources == null)
+                if (Resources == null)
                     Throw.ObjectDisposedException();
                 safeMode = value;
             }
@@ -198,9 +184,9 @@ namespace KGySoft.Resources
 
         #endregion
 
-        #region Internal Properties
+        #region Private Properties
 
-        internal StringKeyedDictionary<ResourceLocator>? ResourcesInternal => resources;
+        private StringKeyedDictionary<ResourceLocator>? Resources => resReader?.Resources;
 
         #endregion
 
@@ -208,115 +194,19 @@ namespace KGySoft.Resources
 
         #region Constructors
 
-        private CompiledResourceSet(BinaryReader br, bool useExtensions)
+        internal CompiledResourceSet(CompiledResourceReader reader)
         {
 #if NETFRAMEWORK
             // base ctor initializes a Hashtable that we don't need (and the base(false) ctor is not available).
             Table = null;
 #endif
 
-            resReader = new CompiledResourceReader(this, br, useExtensions, out resources);
+            resReader = reader;
         }
 
         #endregion
 
         #region Methods
-
-        #region Static Methods
-
-        #region Internal Methods
-
-        /// <summary>
-        /// Similar to ManifestBasedResourceGroveler.CreateResourceSet.
-        /// Security fix: not using Type.GetType for custom resource reader and resource set types. Actually not allowing any custom reader/set types.
-        /// If that was needed, we could use some expected types like in the safe-mode serializers that could be configured in HybridResourceManager, for example.
-        /// </summary>
-        internal static CompiledResourceSet Create(Stream stream)
-        {
-            Debug.Assert(stream.CanSeek, "Expected to be called with a manifest resource stream, which is seekable");
-            var reader = new BinaryReader(stream);
-
-            // Checking the header, including the desired reader and resource set type.
-            // The stream position of the reader is after these entries when creating the resource set.
-            int id = reader.ReadInt32();
-            if (id != ResourceManager.MagicNumber)
-                Throw.BadImageFormatException(Res.ResourcesCompiledStreamInvalid);
-            int headerVersion = reader.ReadInt32();
-            if (headerVersion <= 0)
-                Throw.BadImageFormatException(Res.ResourcesCompiledStreamInvalid);
-
-            // Checking reader and set types. Allowing default types only.
-            // NOTE: If System.Resources.ResourceManager.AllowCustomResourceTypes (app context switch, default: true) gets true,
-            // the type names are resolved by the unsafe Type.GetType. We don't allow custom types, because we cannot guarantee that
-            // a custom reader and/or resource set can handle resources safely, and they have no API to get a wrapper in safe mode either.
-            int numBytesToSkip = reader.ReadInt32();
-            long endPosition = reader.BaseStream.Position + numBytesToSkip;
-            string readerTypeName = reader.ReadString();
-            if (!IsDefaultReader(readerTypeName, out bool enableExtensions))
-                Throw.NotSupportedException(Res.ResourcesCustomCompiledReaderNotSupported(readerTypeName));
-            string resSetTypeName = reader.ReadString();
-            if (!IsDefaultResourceSet(resSetTypeName))
-                Throw.NotSupportedException(Res.ResourcesCustomCompiledSetNotSupported(resSetTypeName));
-
-            reader.BaseStream.Seek(endPosition, SeekOrigin.Begin);
-            return new CompiledResourceSet(reader, enableExtensions);
-        }
-
-        #endregion
-
-        #region Private Methods
-
-        /// <summary>
-        /// Gets whether the specified reader type name is one of the default compiled resource reader types.
-        /// Typical values:
-        /// - System.Resources.ResourceReader, mscorlib, Version=2.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089
-        /// - System.Resources.ResourceReader, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089
-        /// - System.Resources.Extensions.DeserializingResourceReader, System.Resources.Extensions, Version=4.0.0.0, Culture=neutral, PublicKeyToken=cc7b13ffcd2ddd51
-        /// </summary>
-        private static bool IsDefaultReader(string readerTypeName, out bool enableExtensions)
-        {
-            // This would not work for generics, but the expected type names are not generic.
-            var segment = new StringSegmentInternal(readerTypeName);
-            segment.TryGetNextSegment(',', out StringSegmentInternal typeName);
-            segment.TryGetNextSegment(',', out StringSegmentInternal asmName);
-            typeName.TrimEnd();
-            asmName.Trim();
-            enableExtensions = false;
-
-            if (typeName.Equals(defaultReaderName))
-                return asmName.Length == 0 || asmName.EqualsOrdinalIgnoreCase(AssemblyResolver.MscorlibName);
-
-            if (!typeName.Equals(defaultExtensionsReaderName) || (asmName.Length != 0 && !asmName.EqualsOrdinalIgnoreCase(resourceExtensionsAssemblyName)))
-                return false;
-
-            enableExtensions = true;
-            return true;
-        }
-
-        /// <summary>
-        /// Gets whether the specified resource set type name is one of the default compiled resource set types.
-        /// Typical values:
-        /// - System.Resources.RuntimeResourceSet
-        /// - System.Resources.Extensions.RuntimeResourceSet, System.Resources.Extensions, Version=4.0.0.0, Culture=neutral, PublicKeyToken=cc7b13ffcd2ddd51
-        /// </summary>
-        private static bool IsDefaultResourceSet(string resSetTypeName)
-        {
-            // This would not work for generics, but the expected type names are not generic.
-            var segment = new StringSegmentInternal(resSetTypeName);
-            segment.TryGetNextSegment(',', out StringSegmentInternal typeName);
-            segment.TryGetNextSegment(',', out StringSegmentInternal asmName);
-            typeName.TrimEnd();
-            asmName.Trim();
-
-            return typeName.Equals(defaultResourceSetName) && (asmName.Length == 0 || asmName.EqualsOrdinalIgnoreCase(AssemblyResolver.MscorlibName))
-                || typeName.Equals(defaultExtensionsResourceSetName) && (asmName.Length == 0 || asmName.EqualsOrdinalIgnoreCase(resourceExtensionsAssemblyName));
-        }
-
-        #endregion
-
-        #endregion
-
-        #region Instance Methods
 
         #region Public Methods
 
@@ -332,7 +222,7 @@ namespace KGySoft.Resources
 
         public bool ContainsResource(string name, bool ignoreCase)
         {
-            if (resources is not StringKeyedDictionary<ResourceLocator> res)
+            if (Resources is not StringKeyedDictionary<ResourceLocator> res)
                 return Throw.ObjectDisposedException<bool>();
             if (res.ContainsKey(name))
                 return true;
@@ -352,7 +242,7 @@ namespace KGySoft.Resources
 
         internal object? GetValueInternal(string name, bool ignoreCase, bool isString, bool asSafe, bool cloneValue)
         {
-            StringKeyedDictionary<ResourceLocator>? data = resources;
+            StringKeyedDictionary<ResourceLocator>? data = Resources;
             if (data == null || resReader is not CompiledResourceReader reader)
                 return Throw.ObjectDisposedException<object>();
             if (name == null!)
@@ -412,7 +302,6 @@ namespace KGySoft.Resources
                 reader.Dispose();
 
             resReader = null;
-            resources = null;
             resourcesIgnoreCase = null;
             base.Dispose(disposing);
         }
@@ -423,7 +312,7 @@ namespace KGySoft.Resources
 
         private void InitResourcesIgnoreCase()
         {
-            StringKeyedDictionary<ResourceLocator>? data = resources;
+            StringKeyedDictionary<ResourceLocator>? data = Resources;
             if (data == null)
                 Throw.ObjectDisposedException();
             
@@ -450,8 +339,6 @@ namespace KGySoft.Resources
 
         object? IResourceSetInternal.GetResource(string name, bool ignoreCase, bool isString, bool asSafe, bool cloneValue)
             => GetValueInternal(name, ignoreCase, isString, asSafe, cloneValue);
-
-        #endregion
 
         #endregion
 
