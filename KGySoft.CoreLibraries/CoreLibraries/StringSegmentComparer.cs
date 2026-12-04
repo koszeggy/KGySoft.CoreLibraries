@@ -23,6 +23,7 @@ using System.Runtime.CompilerServices;
 #if NET35 || NET40 || NET45 || NETSTANDARD2_1 || NETCOREAPP2_1 || NETCOREAPP3_0
 using System.Runtime.Serialization;
 #endif
+using System.Security;
 
 using KGySoft.Collections;
 
@@ -746,9 +747,10 @@ namespace KGySoft.CoreLibraries
 
         #region Constants
 
-#if NETCOREAPP3_0_OR_GREATER
-        private const int lengthThreshold = 32;
-#endif
+        private const int nonRandomizedSeed1 = 13;
+        private const int nonRandomizedSeed2 = 397;
+        private const int nonRandomizedMultiplier = 1_319_691_083; // happens to be a prime, but could be any odd number
+
         #endregion
 
         #region Properties
@@ -944,20 +946,12 @@ namespace KGySoft.CoreLibraries
         [MethodImpl(MethodImpl.AggressiveInlining)]
         internal static int GetHashCodeOrdinal(string s)
         {
-#if NETCOREAPP3_0_OR_GREATER
-            if (s.Length > lengthThreshold)
-                return s.GetHashCode();
-#endif
             return GetHashCodeOrdinalNonRandomized(s);
         }
 
         [MethodImpl(MethodImpl.AggressiveInlining)]
         internal static int GetHashCodeOrdinal(string s, int offset, int length)
         {
-#if NETCOREAPP3_0_OR_GREATER
-            if (length > lengthThreshold)
-                return String.GetHashCode(s.AsSpan(offset, length));
-#endif
             return GetHashCodeOrdinalNonRandomized(s, offset, length);
         }
 
@@ -965,10 +959,6 @@ namespace KGySoft.CoreLibraries
         [MethodImpl(MethodImpl.AggressiveInlining)]
         internal static int GetHashCodeOrdinal(ReadOnlySpan<char> s)
         {
-#if NETCOREAPP3_0_OR_GREATER
-            if (s.Length > lengthThreshold)
-                return String.GetHashCode(s); 
-#endif
             return GetHashCodeOrdinalNonRandomized(s);
         }
 #endif
@@ -976,10 +966,6 @@ namespace KGySoft.CoreLibraries
         [MethodImpl(MethodImpl.AggressiveInlining)]
         internal static int GetHashCodeOrdinalIgnoreCase(string s)
         {
-#if NETCOREAPP3_0_OR_GREATER // would work also for 2.1 but must be consistent with the Span version
-            if (s.Length > lengthThreshold)
-                return s.GetHashCode(StringComparison.OrdinalIgnoreCase);
-#endif
 
             return GetHashCodeOrdinalIgnoreCaseNonRandomized(s);
         }
@@ -987,10 +973,6 @@ namespace KGySoft.CoreLibraries
         [MethodImpl(MethodImpl.AggressiveInlining)]
         internal static int GetHashCodeOrdinalIgnoreCase(string s, int offset, int length)
         {
-#if NETCOREAPP3_0_OR_GREATER
-            if (length > lengthThreshold)
-                return String.GetHashCode(s.AsSpan(offset, length), StringComparison.OrdinalIgnoreCase);
-#endif
             return GetHashCodeOrdinalIgnoreCaseNonRandomized(s, offset, length);
         }
 
@@ -998,24 +980,57 @@ namespace KGySoft.CoreLibraries
         [MethodImpl(MethodImpl.AggressiveInlining)]
         internal static int GetHashCodeOrdinalIgnoreCase(ReadOnlySpan<char> s)
         {
-#if NETCOREAPP3_0_OR_GREATER
-            if (s.Length > lengthThreshold)
-                return String.GetHashCode(s, StringComparison.OrdinalIgnoreCase);
-#endif
             return GetHashCodeOrdinalIgnoreCaseNonRandomized(s);
         }
 #endif
 
+        [SecuritySafeCritical]
         [MethodImpl(MethodImpl.AggressiveInlining)]
-        internal static int GetHashCodeOrdinalNonRandomized(string s)
+        internal unsafe static int GetHashCodeOrdinalNonRandomized(string s)
         {
-            var result = 13;
+            // This method is similar to the old Framework non-randomized hash calculation, but it's stable across architectures.
+            // Exploiting that .NET strings are null terminated, so we may process also the null terminator.
+            uint hash1 = nonRandomizedSeed1;
+            uint hash2 = nonRandomizedSeed2;
+            fixed (char* ptrString = s)
+            {
+                Debug.Assert(ptrString[s.Length] == '\0', "Strings expected to be null terminated");
+                Debug.Assert(((int)ptrString & 3) == 0, "Managed string should start at 4 bytes boundary");
 
-            // ReSharper disable once ForCanBeConvertedToForeach - performance
-            for (int i = 0; i < s.Length; i++)
-                result = result * 397 + s[i];
+                int length = s.Length;
+                if (BitConverter.IsLittleEndian)
+                {
+                    // Processing 4 chars (2 dword items) in one iteration. .NET Framework used different algorithms for 32 and 64-bit platforms.
+                    uint* posDword = (uint*)ptrString;
+                    while (length > 2)
+                    {
+                        length -= 4;
+                        hash1 = (hash1.RotateLeft(5) + hash1) ^ posDword[0];
+                        hash2 = (hash2.RotateLeft(5) + hash2) ^ posDword[1];
+                        posDword += 2;
+                    }
 
-            return result;
+                    if (length > 0)
+                        hash2 = (hash2.RotateLeft(5) + hash2) ^ posDword[0]; 
+                }
+                else
+                {
+                    // Ensuring the same result on big-endian architectures.
+                    char* posChar = ptrString;
+                    while (length > 2)
+                    {
+                        length -= 4;
+                        hash1 = (hash1.RotateLeft(5) + hash1) ^ (posChar[0] | ((uint)posChar[1] << 16));
+                        hash2 = (hash2.RotateLeft(5) + hash2) ^ (posChar[2] | ((uint)posChar[3] << 16));
+                        posChar += 4;
+                    }
+
+                    if (length > 0)
+                        hash2 = (hash2.RotateLeft(5) + hash2) ^ (posChar[0] | ((uint)posChar[1] << 16));
+                }
+            }
+
+            return (int)(hash1 + hash2 * nonRandomizedMultiplier);
         }
 
         #endregion
@@ -1025,6 +1040,7 @@ namespace KGySoft.CoreLibraries
         [MethodImpl(MethodImpl.AggressiveInlining)]
         private static int GetHashCodeOrdinalIgnoreCaseNonRandomized(string s)
         {
+            // TODO: refactor
             var result = 13;
 
             // ReSharper disable once ForCanBeConvertedToForeach - performance
@@ -1034,19 +1050,110 @@ namespace KGySoft.CoreLibraries
             return result;
         }
 
+        [SecuritySafeCritical]
         [MethodImpl(MethodImpl.AggressiveInlining)]
         private static int GetHashCodeOrdinalNonRandomized(string s, int offset, int length)
         {
-            var result = 13;
-            for (int i = 0; i < length; i++)
-                result = result * 397 + s[i + offset];
+            uint hash1 = nonRandomizedSeed1;
+            uint hash2 = nonRandomizedSeed2;
 
-            return result;
+            unsafe
+            {
+                fixed (char* ptrString = s)
+                {
+#if NETCOREAPP3_0_OR_GREATER // Not using older frameworks here because of the not too performant ReadUnaligned implementation
+                    if (BitConverter.IsLittleEndian)
+                    {
+                        byte* pos = (byte*)(ptrString + offset);
+                        while (length >= 4)
+                        {
+                            length -= 4;
+                            hash1 = (hash1.RotateLeft(5) + hash1) ^ pos[0].ReadUnaligned<uint>();
+                            hash2 = (hash2.RotateLeft(5) + hash2) ^ pos[4].ReadUnaligned<uint>();
+                            pos += 8;
+                        }
+
+                        switch (length)
+                        {
+                            case 3:
+                                hash1 = (hash1.RotateLeft(5) + hash1) ^ pos[0].ReadUnaligned<uint>();
+                                hash2 = (hash2.RotateLeft(5) + hash2) ^ *(char*)&pos[4];
+                                break;
+                            case 2:
+                                hash2 = (hash2.RotateLeft(5) + hash2) ^ pos[0].ReadUnaligned<uint>();
+                                break;
+                            case 1:
+                                hash2 = (hash2.RotateLeft(5) + hash2) ^ *(char*)pos;
+                                break;
+                        }
+                    }
+                    else
+#else
+                    if (BitConverter.IsLittleEndian && (offset & 1) == 0)
+                    {
+                        // alignment for uint is alright here as offset is always even
+                        uint* posDword = (uint*)(ptrString + offset);
+                        while (length >= 4)
+                        {
+                            length -= 4;
+                            hash1 = (hash1.RotateLeft(5) + hash1) ^ posDword[0];
+                            hash2 = (hash2.RotateLeft(5) + hash2) ^ posDword[1];
+                            posDword += 2;
+                        }
+
+                        switch (length)
+                        {
+                            case 3:
+                                hash1 = (hash1.RotateLeft(5) + hash1) ^ posDword[0];
+                                hash2 = (hash2.RotateLeft(5) + hash2) ^ ((char*)posDword)[2];
+                                break;
+                            case 2:
+                                hash2 = (hash2.RotateLeft(5) + hash2) ^ posDword[0];
+                                break;
+                            case 1:
+                                hash2 = (hash2.RotateLeft(5) + hash2) ^ *(char*)posDword;
+                                break;
+                        }
+                    }
+                    else
+#endif
+                    {
+                        // Addressing as chars to ensure same result on little/big endian architectures.
+                        char* posChar = ptrString + offset;
+                        while (length >= 4)
+                        {
+                            length -= 4;
+                            hash1 = (hash1.RotateLeft(5) + hash1) ^ (posChar[0] | ((uint)posChar[1] << 16));
+                            hash2 = (hash2.RotateLeft(5) + hash2) ^ (posChar[2] | ((uint)posChar[3] << 16));
+                            posChar += 4;
+                        }
+
+                        switch (length)
+                        {
+                            case 3:
+                                uint value1 = posChar[0] | ((uint)posChar[1] << 16);
+                                hash1 = (hash1.RotateLeft(5) + hash1) ^ value1;
+                                hash2 = (hash2.RotateLeft(5) + hash2) ^ posChar[2];
+                                break;
+                            case 2:
+                                hash2 = (hash2.RotateLeft(5) + hash2) ^ (posChar[0] | ((uint)posChar[1] << 16));
+                                break;
+                            case 1:
+                                hash2 = (hash2.RotateLeft(5) + hash2) ^ *posChar;
+                                break;
+                        }
+
+                    }
+                }
+            }
+
+            return (int)(hash1 + hash2 * nonRandomizedMultiplier);
         }
 
         [MethodImpl(MethodImpl.AggressiveInlining)]
         private static int GetHashCodeOrdinalIgnoreCaseNonRandomized(string s, int offset, int length)
         {
+            // TODO
             var result = 13;
             for (int i = 0; i < length; i++)
                 result = result * 397 + Char.ToUpperInvariant(s[i + offset]);
@@ -1055,21 +1162,83 @@ namespace KGySoft.CoreLibraries
         }
 
 #if NETCOREAPP2_1_OR_GREATER || NETSTANDARD2_1_OR_GREATER
+        [SecuritySafeCritical]
         [MethodImpl(MethodImpl.AggressiveInlining)]
         private static int GetHashCodeOrdinalNonRandomized(ReadOnlySpan<char> s)
         {
-            var result = 13;
+            uint hash1 = nonRandomizedSeed1;
+            uint hash2 = nonRandomizedSeed2;
+            int length = s.Length;
 
-            // ReSharper disable once ForCanBeConvertedToForeach - performance
-            for (int i = 0; i < s.Length; i++)
-                result = result * 397 + s[i];
+            unsafe
+            {
+                fixed (char* ptrSpan = s)
+                {
+#if NETCOREAPP3_0_OR_GREATER // Not using in .NET Core/Standard 2.1 because of the not too performant ReadUnaligned implementation
+                    if (BitConverter.IsLittleEndian)
+                    {
+                        byte* pos = (byte*)ptrSpan;
+                        while (length >= 4)
+                        {
+                            length -= 4;
+                            hash1 = (hash1.RotateLeft(5) + hash1) ^ pos[0].ReadUnaligned<uint>();
+                            hash2 = (hash2.RotateLeft(5) + hash2) ^ pos[4].ReadUnaligned<uint>();
+                            pos += 8;
+                        }
 
-            return result;
+                        switch (length)
+                        {
+                            case 3:
+                                hash1 = (hash1.RotateLeft(5) + hash1) ^ pos[0].ReadUnaligned<uint>();
+                                hash2 = (hash2.RotateLeft(5) + hash2) ^ *(char*)&pos[4];
+                                break;
+                            case 2:
+                                hash2 = (hash2.RotateLeft(5) + hash2) ^ pos[0].ReadUnaligned<uint>();
+                                break;
+                            case 1:
+                                hash2 = (hash2.RotateLeft(5) + hash2) ^ *(char*)pos;
+                                break;
+                        }
+                    }
+                    else
+#endif
+                    {
+                        // Addressing the chars to ensure same result on little/big endian architectures.
+                        char* posChar = ptrSpan;
+                        while (length >= 4)
+                        {
+                            length -= 4;
+                            hash1 = (hash1.RotateLeft(5) + hash1) ^ (posChar[0] | ((uint)posChar[1] << 16));
+                            hash2 = (hash2.RotateLeft(5) + hash2) ^ (posChar[2] | ((uint)posChar[3] << 16));
+                            posChar += 4;
+                        }
+
+                        switch (length)
+                        {
+                            case 3:
+                                uint value1 = posChar[0] | ((uint)posChar[1] << 16);
+                                hash1 = (hash1.RotateLeft(5) + hash1) ^ value1;
+                                hash2 = (hash2.RotateLeft(5) + hash2) ^ posChar[2];
+                                break;
+                            case 2:
+                                hash2 = (hash2.RotateLeft(5) + hash2) ^ (posChar[0] | ((uint)posChar[1] << 16));
+                                break;
+                            case 1:
+                                hash2 = (hash2.RotateLeft(5) + hash2) ^ *posChar;
+                                break;
+                        }
+
+                    }
+                }
+            }
+
+            return (int)(hash1 + hash2 * nonRandomizedMultiplier);
         }
 
         [MethodImpl(MethodImpl.AggressiveInlining)]
         private static int GetHashCodeOrdinalIgnoreCaseNonRandomized(ReadOnlySpan<char> s)
         {
+            // TODO
             var result = 13;
 
             // ReSharper disable once ForCanBeConvertedToForeach - performance

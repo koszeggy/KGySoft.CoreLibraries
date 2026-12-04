@@ -17,6 +17,8 @@
 
 #if NET6_0_OR_GREATER
 using System;
+#endif
+#if NETCOREAPP3_0_OR_GREATER
 using System.Numerics;
 #endif
 using System.Runtime.CompilerServices;
@@ -64,6 +66,16 @@ namespace KGySoft.CoreLibraries
             value |= value >> 8;
             value |= value >> 16;
             return value;
+        }
+
+        [MethodImpl(MethodImpl.AggressiveInlining)]
+        internal static uint RotateLeft(this uint value, int offset)
+        {
+#if NETCOREAPP3_0_OR_GREATER
+            return BitOperations.RotateLeft(value, offset);
+#else
+            return (value << offset) | (value >> (32 - offset));
+#endif
         }
 
         #endregion

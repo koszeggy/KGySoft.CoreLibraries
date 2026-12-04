@@ -19,8 +19,10 @@
   NOTE: The libraries are prepared to detect if dynamic code is not available when targeting .NET Core 3.0 or later,
         but actual trimming is not supported on targets between .NET Core 3.0 to .NET 7.0 because of a linker issue.
 
-+ KGySoft.CoreLibraries namespace:
+! KGySoft.CoreLibraries namespace:
 ==================================
+! StringSegmentComparer class:
+  ! OrdinalNonRandomized property: The GetHashCode methods return different results than in the previous versions.
 * ObjectExtensionc class:
   + Convert/TryConvert methods:
     + Supporting NFloat type (.NET 6.0 and above)
