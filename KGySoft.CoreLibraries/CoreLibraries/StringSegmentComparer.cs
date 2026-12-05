@@ -677,7 +677,9 @@ namespace KGySoft.CoreLibraries
                 return GetHashCodeOrdinalNonRandomized(obj);
             }
 
-            public override int GetHashCode(StringSegment obj) => obj.IsNull ? 0 : GetHashCodeOrdinalNonRandomized(obj.UnderlyingString!, obj.Offset, obj.Length);
+            public override int GetHashCode(StringSegment obj) => obj.IsNull ? 0
+                : obj.Length == obj.UnderlyingString!.Length ? GetHashCodeOrdinalNonRandomized(obj.UnderlyingString)
+                : GetHashCodeOrdinalNonRandomized(obj.UnderlyingString!, obj.Offset, obj.Length);
 
 #if NETCOREAPP2_1_OR_GREATER || NETSTANDARD2_1_OR_GREATER
             public override int GetHashCode(ReadOnlySpan<char> obj) => GetHashCodeOrdinalNonRandomized(obj);
@@ -690,7 +692,9 @@ namespace KGySoft.CoreLibraries
 
             #region Internal Methods
 
-            internal override int GetHashCode(StringSegmentInternal obj) => GetHashCodeOrdinalNonRandomized(obj.String, obj.Offset, obj.Length);
+            internal override int GetHashCode(StringSegmentInternal obj) => obj.Length == obj.String.Length
+                ? GetHashCodeOrdinalNonRandomized(obj.String)
+                : GetHashCodeOrdinalNonRandomized(obj.String, obj.Offset, obj.Length);
 
             #endregion
 
@@ -984,23 +988,38 @@ namespace KGySoft.CoreLibraries
         }
 #endif
 
+        #endregion
+
+        #region Private Methods
+
         [SecuritySafeCritical]
         [MethodImpl(MethodImpl.AggressiveInlining)]
-        internal unsafe static int GetHashCodeOrdinalNonRandomized(string s)
+        private static int GetHashCodeOrdinalNonRandomized(string s)
         {
+            if (!BitConverter.IsLittleEndian
+#if NETFRAMEWORK || NETSTANDARD2_0
+                || EnvironmentHelper.IsPartiallyTrustedDomain
+#endif
+            )
+            {
+                return GetHashCodeOrdinalNonRandomizedCompatible(s, 0, s.Length);
+            }
+
             // This method is similar to the old Framework non-randomized hash calculation, but it's stable across architectures.
             // Exploiting that .NET strings are null terminated, so we may process also the null terminator.
             uint hash1 = nonRandomizedSeed1;
             uint hash2 = nonRandomizedSeed2;
-            fixed (char* ptrString = s)
-            {
-                Debug.Assert(ptrString[s.Length] == '\0', "Strings expected to be null terminated");
-                Debug.Assert(((int)ptrString & 3) == 0, "Managed string should start at 4 bytes boundary");
 
-                int length = s.Length;
-                if (BitConverter.IsLittleEndian)
+            int length = s.Length;
+
+            unsafe
+            {
+                fixed (char* ptrString = s)
                 {
-                    // Processing 4 chars (2 dword items) in one iteration. .NET Framework used different algorithms for 32 and 64-bit platforms.
+                    Debug.Assert(ptrString[s.Length] == '\0', "Strings expected to be null terminated");
+                    Debug.Assert(((int)ptrString & 3) == 0, "Managed string should start at 4 bytes boundary");
+
+                    // Processing 4 chars (2 dword items) in one iteration.
                     uint* posDword = (uint*)ptrString;
                     while (length > 2)
                     {
@@ -1011,49 +1030,29 @@ namespace KGySoft.CoreLibraries
                     }
 
                     if (length > 0)
-                        hash2 = (hash2.RotateLeft(5) + hash2) ^ posDword[0]; 
-                }
-                else
-                {
-                    // Ensuring the same result on big-endian architectures.
-                    char* posChar = ptrString;
-                    while (length > 2)
-                    {
-                        length -= 4;
-                        hash1 = (hash1.RotateLeft(5) + hash1) ^ (posChar[0] | ((uint)posChar[1] << 16));
-                        hash2 = (hash2.RotateLeft(5) + hash2) ^ (posChar[2] | ((uint)posChar[3] << 16));
-                        posChar += 4;
-                    }
-
-                    if (length > 0)
-                        hash2 = (hash2.RotateLeft(5) + hash2) ^ (posChar[0] | ((uint)posChar[1] << 16));
+                        hash2 = (hash2.RotateLeft(5) + hash2) ^ posDword[0];
                 }
             }
 
             return (int)(hash1 + hash2 * nonRandomizedMultiplier);
         }
 
-        #endregion
-
-        #region Private Methods
-
-        [MethodImpl(MethodImpl.AggressiveInlining)]
-        private static int GetHashCodeOrdinalIgnoreCaseNonRandomized(string s)
-        {
-            // TODO: refactor
-            var result = 13;
-
-            // ReSharper disable once ForCanBeConvertedToForeach - performance
-            for (int i = 0; i < s.Length; i++)
-                result = result * 397 + Char.ToUpperInvariant(s[i]);
-
-            return result;
-        }
-
         [SecuritySafeCritical]
         [MethodImpl(MethodImpl.AggressiveInlining)]
         private static int GetHashCodeOrdinalNonRandomized(string s, int offset, int length)
         {
+            if (!BitConverter.IsLittleEndian
+#if NETFRAMEWORK || NETSTANDARD2_0
+                || EnvironmentHelper.IsPartiallyTrustedDomain // pointers
+#endif
+#if !NETCOREAPP3_0_OR_GREATER
+                || (offset & 1) == 1 // unaligned uints (ReadUnaligned is not too performant in older targets)
+#endif
+                )
+            {
+                return GetHashCodeOrdinalNonRandomizedCompatible(s, offset, length);
+            }
+
             uint hash1 = nonRandomizedSeed1;
             uint hash2 = nonRandomizedSeed2;
 
@@ -1062,88 +1061,54 @@ namespace KGySoft.CoreLibraries
                 fixed (char* ptrString = s)
                 {
 #if NETCOREAPP3_0_OR_GREATER // Not using older frameworks here because of the not too performant ReadUnaligned implementation
-                    if (BitConverter.IsLittleEndian)
+                    byte* pos = (byte*)(ptrString + offset);
+                    while (length >= 4)
                     {
-                        byte* pos = (byte*)(ptrString + offset);
-                        while (length >= 4)
-                        {
-                            length -= 4;
+                        length -= 4;
+                        hash1 = (hash1.RotateLeft(5) + hash1) ^ pos[0].ReadUnaligned<uint>();
+                        hash2 = (hash2.RotateLeft(5) + hash2) ^ pos[4].ReadUnaligned<uint>();
+                        pos += 8;
+                    }
+
+                    switch (length)
+                    {
+                        case 3:
                             hash1 = (hash1.RotateLeft(5) + hash1) ^ pos[0].ReadUnaligned<uint>();
-                            hash2 = (hash2.RotateLeft(5) + hash2) ^ pos[4].ReadUnaligned<uint>();
-                            pos += 8;
-                        }
-
-                        switch (length)
-                        {
-                            case 3:
-                                hash1 = (hash1.RotateLeft(5) + hash1) ^ pos[0].ReadUnaligned<uint>();
-                                hash2 = (hash2.RotateLeft(5) + hash2) ^ *(char*)&pos[4];
-                                break;
-                            case 2:
-                                hash2 = (hash2.RotateLeft(5) + hash2) ^ pos[0].ReadUnaligned<uint>();
-                                break;
-                            case 1:
-                                hash2 = (hash2.RotateLeft(5) + hash2) ^ *(char*)pos;
-                                break;
-                        }
+                            hash2 = (hash2.RotateLeft(5) + hash2) ^ *(char*)&pos[4];
+                            break;
+                        case 2:
+                            hash2 = (hash2.RotateLeft(5) + hash2) ^ pos[0].ReadUnaligned<uint>();
+                            break;
+                        case 1:
+                            hash2 = (hash2.RotateLeft(5) + hash2) ^ *(char*)pos;
+                            break;
                     }
-                    else
 #else
-                    if (BitConverter.IsLittleEndian && (offset & 1) == 0)
+                    // alignment for uint is alright here as offset is always even
+                    Debug.Assert((offset & 1) == 0);
+                    uint* posDword = (uint*)(ptrString + offset);
+                    while (length >= 4)
                     {
-                        // alignment for uint is alright here as offset is always even
-                        uint* posDword = (uint*)(ptrString + offset);
-                        while (length >= 4)
-                        {
-                            length -= 4;
+                        length -= 4;
+                        hash1 = (hash1.RotateLeft(5) + hash1) ^ posDword[0];
+                        hash2 = (hash2.RotateLeft(5) + hash2) ^ posDword[1];
+                        posDword += 2;
+                    }
+
+                    switch (length)
+                    {
+                        case 3:
                             hash1 = (hash1.RotateLeft(5) + hash1) ^ posDword[0];
-                            hash2 = (hash2.RotateLeft(5) + hash2) ^ posDword[1];
-                            posDword += 2;
-                        }
-
-                        switch (length)
-                        {
-                            case 3:
-                                hash1 = (hash1.RotateLeft(5) + hash1) ^ posDword[0];
-                                hash2 = (hash2.RotateLeft(5) + hash2) ^ ((char*)posDword)[2];
-                                break;
-                            case 2:
-                                hash2 = (hash2.RotateLeft(5) + hash2) ^ posDword[0];
-                                break;
-                            case 1:
-                                hash2 = (hash2.RotateLeft(5) + hash2) ^ *(char*)posDword;
-                                break;
-                        }
+                            hash2 = (hash2.RotateLeft(5) + hash2) ^ ((char*)posDword)[2];
+                            break;
+                        case 2:
+                            hash2 = (hash2.RotateLeft(5) + hash2) ^ posDword[0];
+                            break;
+                        case 1:
+                            hash2 = (hash2.RotateLeft(5) + hash2) ^ *(char*)posDword;
+                            break;
                     }
-                    else
 #endif
-                    {
-                        // Addressing as chars to ensure same result on little/big endian architectures.
-                        char* posChar = ptrString + offset;
-                        while (length >= 4)
-                        {
-                            length -= 4;
-                            hash1 = (hash1.RotateLeft(5) + hash1) ^ (posChar[0] | ((uint)posChar[1] << 16));
-                            hash2 = (hash2.RotateLeft(5) + hash2) ^ (posChar[2] | ((uint)posChar[3] << 16));
-                            posChar += 4;
-                        }
-
-                        switch (length)
-                        {
-                            case 3:
-                                uint value1 = posChar[0] | ((uint)posChar[1] << 16);
-                                hash1 = (hash1.RotateLeft(5) + hash1) ^ value1;
-                                hash2 = (hash2.RotateLeft(5) + hash2) ^ posChar[2];
-                                break;
-                            case 2:
-                                hash2 = (hash2.RotateLeft(5) + hash2) ^ (posChar[0] | ((uint)posChar[1] << 16));
-                                break;
-                            case 1:
-                                hash2 = (hash2.RotateLeft(5) + hash2) ^ *posChar;
-                                break;
-                        }
-
-                    }
                 }
             }
 
@@ -1151,14 +1116,37 @@ namespace KGySoft.CoreLibraries
         }
 
         [MethodImpl(MethodImpl.AggressiveInlining)]
-        private static int GetHashCodeOrdinalIgnoreCaseNonRandomized(string s, int offset, int length)
+        private static int GetHashCodeOrdinalNonRandomizedCompatible(string s, int offset, int length)
         {
-            // TODO
-            var result = 13;
-            for (int i = 0; i < length; i++)
-                result = result * 397 + Char.ToUpperInvariant(s[i + offset]);
+            uint hash1 = nonRandomizedSeed1;
+            uint hash2 = nonRandomizedSeed2;
 
-            return result;
+            // the fallback implementation for any endianness without using pointers
+            int pos = offset;
+            while (length >= 4)
+            {
+                length -= 4;
+                hash1 = (hash1.RotateLeft(5) + hash1) ^ (s[pos] | ((uint)s[pos + 1] << 16));
+                hash2 = (hash2.RotateLeft(5) + hash2) ^ (s[pos + 2] | ((uint)s[pos + 3] << 16));
+                pos += 4;
+            }
+
+            switch (length)
+            {
+                case 3:
+                    uint value1 = s[pos + 0] | ((uint)s[pos + 1] << 16);
+                    hash1 = (hash1.RotateLeft(5) + hash1) ^ value1;
+                    hash2 = (hash2.RotateLeft(5) + hash2) ^ s[pos + 2];
+                    break;
+                case 2:
+                    hash2 = (hash2.RotateLeft(5) + hash2) ^ (s[pos + 0] | ((uint)s[pos + 1] << 16));
+                    break;
+                case 1:
+                    hash2 = (hash2.RotateLeft(5) + hash2) ^ s[pos];
+                    break;
+            }
+
+            return (int)(hash1 + hash2 * nonRandomizedMultiplier);
         }
 
 #if NETCOREAPP2_1_OR_GREATER || NETSTANDARD2_1_OR_GREATER
@@ -1170,12 +1158,12 @@ namespace KGySoft.CoreLibraries
             uint hash2 = nonRandomizedSeed2;
             int length = s.Length;
 
-            unsafe
-            {
-                fixed (char* ptrSpan = s)
-                {
 #if NETCOREAPP3_0_OR_GREATER // Not using in .NET Core/Standard 2.1 because of the not too performant ReadUnaligned implementation
-                    if (BitConverter.IsLittleEndian)
+            if (BitConverter.IsLittleEndian)
+            {
+                unsafe
+                {
+                    fixed (char* ptrSpan = s)
                     {
                         byte* pos = (byte*)ptrSpan;
                         while (length >= 4)
@@ -1200,41 +1188,66 @@ namespace KGySoft.CoreLibraries
                                 break;
                         }
                     }
-                    else
+                }
+            }
+            else
 #endif
-                    {
-                        // Addressing the chars to ensure same result on little/big endian architectures.
-                        char* posChar = ptrSpan;
-                        while (length >= 4)
-                        {
-                            length -= 4;
-                            hash1 = (hash1.RotateLeft(5) + hash1) ^ (posChar[0] | ((uint)posChar[1] << 16));
-                            hash2 = (hash2.RotateLeft(5) + hash2) ^ (posChar[2] | ((uint)posChar[3] << 16));
-                            posChar += 4;
-                        }
+            {
+                // Not grouping chars to uint to ensure same result on little/big endian architectures.
+                int pos = 0;
+                while (length >= 4)
+                {
+                    length -= 4;
+                    hash1 = (hash1.RotateLeft(5) + hash1) ^ (s[pos] | ((uint)s[pos + 1] << 16));
+                    hash2 = (hash2.RotateLeft(5) + hash2) ^ (s[pos + 2] | ((uint)s[pos + 3] << 16));
+                    pos += 4;
+                }
 
-                        switch (length)
-                        {
-                            case 3:
-                                uint value1 = posChar[0] | ((uint)posChar[1] << 16);
-                                hash1 = (hash1.RotateLeft(5) + hash1) ^ value1;
-                                hash2 = (hash2.RotateLeft(5) + hash2) ^ posChar[2];
-                                break;
-                            case 2:
-                                hash2 = (hash2.RotateLeft(5) + hash2) ^ (posChar[0] | ((uint)posChar[1] << 16));
-                                break;
-                            case 1:
-                                hash2 = (hash2.RotateLeft(5) + hash2) ^ *posChar;
-                                break;
-                        }
-
-                    }
+                switch (length)
+                {
+                    case 3:
+                        uint value1 = s[pos] | ((uint)s[pos + 1] << 16);
+                        hash1 = (hash1.RotateLeft(5) + hash1) ^ value1;
+                        hash2 = (hash2.RotateLeft(5) + hash2) ^ s[pos + 2];
+                        break;
+                    case 2:
+                        hash2 = (hash2.RotateLeft(5) + hash2) ^ (s[pos] | ((uint)s[pos + 1] << 16));
+                        break;
+                    case 1:
+                        hash2 = (hash2.RotateLeft(5) + hash2) ^ s[pos];
+                        break;
                 }
             }
 
             return (int)(hash1 + hash2 * nonRandomizedMultiplier);
         }
+#endif
 
+        [MethodImpl(MethodImpl.AggressiveInlining)]
+        private static int GetHashCodeOrdinalIgnoreCaseNonRandomized(string s)
+        {
+            // TODO: refactor
+            var result = 13;
+
+            // ReSharper disable once ForCanBeConvertedToForeach - performance
+            for (int i = 0; i < s.Length; i++)
+                result = result * 397 + Char.ToUpperInvariant(s[i]);
+
+            return result;
+        }
+
+        [MethodImpl(MethodImpl.AggressiveInlining)]
+        private static int GetHashCodeOrdinalIgnoreCaseNonRandomized(string s, int offset, int length)
+        {
+            // TODO
+            var result = 13;
+            for (int i = 0; i < length; i++)
+                result = result * 397 + Char.ToUpperInvariant(s[i + offset]);
+
+            return result;
+        }
+
+#if NETCOREAPP2_1_OR_GREATER || NETSTANDARD2_1_OR_GREATER
         [MethodImpl(MethodImpl.AggressiveInlining)]
         private static int GetHashCodeOrdinalIgnoreCaseNonRandomized(ReadOnlySpan<char> s)
         {
