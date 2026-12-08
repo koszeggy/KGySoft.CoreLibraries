@@ -15,7 +15,13 @@
 
 #region Usings
 
+#if !NETCOREAPP3_0_OR_GREATER
+using System;
+#endif
 using System.Runtime.CompilerServices;
+#if !NETCOREAPP3_0_OR_GREATER
+using System.Runtime.InteropServices;
+#endif
 using System.Security;
 
 #if !NETCOREAPP3_0_OR_GREATER
@@ -36,6 +42,54 @@ namespace KGySoft.CoreLibraries
 {
     internal static class RefExtensions
     {
+        #region Nested structs
+#if !NETCOREAPP3_0_OR_GREATER
+
+        #region Word struct
+
+        [StructLayout(LayoutKind.Sequential, Size = 2)]
+        private readonly struct Word
+        {
+            #region Fields
+
+            private readonly ushort value;
+
+            #endregion
+        }
+
+        #endregion
+
+        #region DWord struct
+
+        [StructLayout(LayoutKind.Sequential, Size = 4)]
+        private readonly struct DWord
+        {
+            #region Fields
+
+            private readonly uint value;
+
+            #endregion
+        }
+
+        #endregion
+
+        #region QWord struct
+
+        [StructLayout(LayoutKind.Sequential, Size = 8)]
+        private readonly struct QWord
+        {
+            #region Fields
+
+            private readonly ulong value;
+
+            #endregion
+        }
+
+        #endregion
+
+#endif
+        #endregion
+
         #region Methods
 
         [SecurityCritical]
@@ -156,23 +210,49 @@ namespace KGySoft.CoreLibraries
 #else
             unsafe
             {
+                // Primitive types have to be properly aligned to avoid possible DataMisalignedException on some architectures (e.g. ARM)
+                // See also ECMA-335 I.12.6.2 at https://github.com/stakx/ecma-335/blob/master/docs/i.12.6.2-alignment.md
+                // The idea here is that for a primitive unaligned T we create a local variable of a non-primitive type of the same size,
+                // that can be safely dereferenced at any address. The local variable is always properly aligned,
+                // so finally it can be dereferenced as the requested primitive T.
                 fixed (byte* p = &source)
                 {
-                    // Happy path: source is properly aligned for T (in release build the false branches will be eliminated)
-                    if (sizeof(T) == 1 || !Reflector<T>.IsPrimitive
-                        || sizeof(T) == 2 && ((nint)p & 1) == 0
-                        || sizeof(T) == 4 && ((nint)p & 3) == 0
-                        || sizeof(T) == 8 && ((nint)p & MemoryHelper.PointerSizeMask) == 0)
+                    // in release build the false branches will be eliminated
+                    if ((typeof(T) == typeof(short) || typeof(T) == typeof(ushort) || typeof(T) == typeof(char)) && ((nint)p & 1) != 0)
                     {
-                        return *(T*)p;
+                        var local = *(Word*)p;
+                        return *(T*)&local;
                     }
 
-                    // T is an unaligned primitive type here. Primitive types have to be properly aligned to avoid possible DataMisalignedException on some architectures (e.g. ARM)
-                    // See also ECMA-335 I.12.6.2 at https://github.com/stakx/ecma-335/blob/master/docs/i.12.6.2-alignment.md
-                    byte* result = stackalloc byte[sizeof(T)]; // up to 8 bytes
-                    for (int i = 0; i < sizeof(T); i++) // we could use MemoryHelper.CopyMemory(p, result, sizeof(T)); but for up to 8 bytes it would just be slower, and we already know that the data is misaligned here
-                        result[i] = p[i];
-                    return *(T*)result;
+                    if ((typeof(T) == typeof(int) || typeof(T) == typeof(uint) || typeof(T) == typeof(float)) && ((nint)p & 3) != 0)
+                    {
+                        var local = *(DWord*)p;
+                        return *(T*)&local;
+                    }
+
+                    // IntPtr.Size does not seem to be intrinsic on .NET Framework, so using sizeof instead
+                    if (sizeof(IntPtr) == 4)
+                    {
+                        if ((typeof(T) == typeof(long) || typeof(T) == typeof(ulong) || typeof(T) == typeof(double)) && ((nint)p & 3) != 0)
+                        {
+                            var local = *(QWord*)p;
+                            return *(T*)&local;
+                        }
+
+                        if ((typeof(T) == typeof(nint) || typeof(T) == typeof(nuint)) && ((nint)p & 3) != 0)
+                        {
+                            var local = *(DWord*)p;
+                            return *(T*)&local;
+                        }
+                    }
+                    else if ((typeof(T) == typeof(long) || typeof(T) == typeof(ulong) || typeof(T) == typeof(double) || typeof(T) == typeof(nint) || typeof(T) == typeof(nuint)) && ((nint)p & 7) != 0)
+                    {
+                        var local = *(QWord*)p;
+                        return *(T*)&local;
+                    }
+
+                    // here T is either a non-primitive type, or it is properly aligned
+                    return *(T*)p;
                 }
             }
 #endif
