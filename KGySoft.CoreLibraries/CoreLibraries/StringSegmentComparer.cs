@@ -18,6 +18,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 #if NET35 || NET40 || NET45 || NETSTANDARD2_1 || NETCOREAPP2_1 || NETCOREAPP3_0
@@ -65,17 +66,11 @@ namespace KGySoft.CoreLibraries
     {
         #region Nested classes
 
-        #region StringSegmentOrdinalComparer class
+        #region StringSegmentOrdinalComparerBase class
 
         [Serializable]
-        private class StringSegmentOrdinalComparer : StringSegmentComparer
+        private abstract class StringSegmentOrdinalComparerBase : StringSegmentComparer
         {
-            #region Fields
-
-            internal static readonly StringSegmentOrdinalComparer Instance = new StringSegmentOrdinalComparer();
-
-            #endregion
-
             #region Properties
 
             public override CompareOptions CompareOptions => CompareOptions.Ordinal;
@@ -86,45 +81,16 @@ namespace KGySoft.CoreLibraries
 
             #region Public Methods
 
-            #region String
-
             public override bool Equals(string? x, string? y) => x == y;
-
-            public override int GetHashCode(string obj)
-            {
-                if (obj == null!)
-                    Throw.ArgumentNullException(Argument.obj);
-                return GetHashCodeOrdinal(obj);
-            }
-
             public override int Compare(string? x, string? y) => String.CompareOrdinal(x, y);
 
-            #endregion
-
-            #region StringSegment
-
             public override bool Equals(StringSegment x, StringSegment y) => x.Equals(y);
-            public override int GetHashCode(StringSegment obj) => obj.GetHashCode();
             public override int Compare(StringSegment x, StringSegment y) => x.CompareTo(y);
 
-            #endregion
-
-            #region Span
 #if NETCOREAPP2_1_OR_GREATER || NETSTANDARD2_1_OR_GREATER
-
             public override bool Equals(ReadOnlySpan<char> x, ReadOnlySpan<char> y) => x.SequenceEqual(y);
-            public override int GetHashCode(ReadOnlySpan<char> obj) => GetHashCodeOrdinal(obj);
             public override int Compare(ReadOnlySpan<char> x, ReadOnlySpan<char> y) => x.CompareTo(y, StringComparison.Ordinal);
-
 #endif
-            #endregion
-
-            #region Object
-
-            public override bool Equals(object? obj) => obj?.GetType() == typeof(StringSegmentOrdinalComparer);
-            public override int GetHashCode() => typeof(StringSegmentOrdinalComparer).GetHashCode();
-
-            #endregion
 
             #endregion
 
@@ -132,7 +98,96 @@ namespace KGySoft.CoreLibraries
 
             internal override bool Equals(StringSegment x, string? y) => x.Equals(y);
             internal override bool Equals(StringSegmentInternal x, string y) => x.Equals(y);
+
+            #endregion
+
+            #endregion
+        }
+
+        #endregion
+
+        #region StringSegmentOrdinalComparer class
+
+        [Serializable]
+        private sealed class StringSegmentOrdinalComparer : StringSegmentOrdinalComparerBase
+        {
+            #region Fields
+
+            internal static readonly StringSegmentOrdinalComparer Instance = new StringSegmentOrdinalComparer();
+
+            // Using AppDomain level (.NET Core: process level) random seeds for the ordinal comparer.
+            // No need to use SecureRandom, as we generate fewer bytes for these fields here than the 128-bit securely generated seed of ThreadSafeRandom.Instance.
+            internal static uint Seed1 = (uint)HashHelper.GetNextPrime(ThreadSafeRandom.Instance.Next(3, HashHelper.MaxPrime + 1));
+            internal static uint Seed2 = (uint)HashHelper.GetNextPrime(ThreadSafeRandom.Instance.Next(3, HashHelper.MaxPrime + 1));
+            internal static uint Factor = ThreadSafeRandom.Instance.SampleUInt32() | 1;
+
+            #endregion
+
+            #region Methods
+
+            #region Public Methods
+
+            public override int GetHashCode(string obj)
+            {
+                if (obj == null!)
+                    Throw.ArgumentNullException(Argument.obj);
+                return GetHashCodeOrdinal(obj, Seed1, Seed2, Factor);
+            }
+
+            public override int GetHashCode(StringSegment obj) => obj.GetHashCode();
+
+#if NETCOREAPP2_1_OR_GREATER || NETSTANDARD2_1_OR_GREATER
+            public override int GetHashCode(ReadOnlySpan<char> obj) => GetHashCodeOrdinal(obj, Seed1, Seed2, Factor);
+#endif
+
+            public override bool Equals(object? obj) => obj is StringSegmentOrdinalComparer;
+            public override int GetHashCode() => typeof(StringSegmentOrdinalComparer).GetHashCode();
+
+            #endregion
+
+            #region Internal Methods
+
             internal override int GetHashCode(StringSegmentInternal obj) => obj.GetHashCode();
+
+            #endregion
+
+            #endregion
+        }
+
+        #endregion
+
+        #region StringSegmentOrdinalIgnoreCaseComparerBase class
+
+        [Serializable]
+        private abstract class StringSegmentOrdinalIgnoreCaseComparerBase : StringSegmentComparer
+        {
+            #region Properties
+
+            public override CompareOptions CompareOptions => CompareOptions.OrdinalIgnoreCase;
+
+            #endregion
+
+            #region Methods
+
+            #region Public Methods
+
+            public override bool Equals(string? x, string? y) => String.Equals(x, y, StringComparison.OrdinalIgnoreCase);
+            public override int Compare(string? x, string? y) => String.Compare(x, y, StringComparison.OrdinalIgnoreCase);
+
+            public override bool Equals(StringSegment x, StringSegment y) => StringSegment.EqualsOrdinalIgnoreCase(x, y);
+            public override int Compare(StringSegment x, StringSegment y) => StringSegment.Compare(x, y, StringComparison.OrdinalIgnoreCase);
+
+#if NETCOREAPP2_1_OR_GREATER || NETSTANDARD2_1_OR_GREATER
+            public override bool Equals(ReadOnlySpan<char> x, ReadOnlySpan<char> y) => x.Equals(y, StringComparison.OrdinalIgnoreCase);
+            public override int Compare(ReadOnlySpan<char> x, ReadOnlySpan<char> y) => x.CompareTo(y, StringComparison.OrdinalIgnoreCase);
+#endif
+
+            #endregion
+
+            #region Internal Methods
+
+            internal override bool Equals(StringSegment x, string? y) => StringSegment.EqualsOrdinalIgnoreCase(x, y);
+            internal override bool Equals(StringSegmentInternal x, string y) => x.EqualsOrdinalIgnoreCase(y);
 
             #endregion
 
@@ -144,7 +199,7 @@ namespace KGySoft.CoreLibraries
         #region StringSegmentOrdinalIgnoreCaseComparer class
 
         [Serializable]
-        private class StringSegmentOrdinalIgnoreCaseComparer : StringSegmentComparer
+        private sealed class StringSegmentOrdinalIgnoreCaseComparer : StringSegmentOrdinalIgnoreCaseComparerBase
         {
             #region Fields
 
@@ -152,62 +207,31 @@ namespace KGySoft.CoreLibraries
 
             #endregion
 
-            #region Properties
-
-            public override CompareOptions CompareOptions => CompareOptions.OrdinalIgnoreCase;
-
-            #endregion
-
             #region Methods
 
             #region Public Methods
-
-            #region String
-
-            public override bool Equals(string? x, string? y) => String.Equals(x, y, StringComparison.OrdinalIgnoreCase);
 
             public override int GetHashCode(string obj)
             {
                 if (obj == null!)
                     Throw.ArgumentNullException(Argument.obj);
-                return GetHashCodeOrdinalIgnoreCase(obj);
+                return GetHashCodeOrdinalIgnoreCase(obj, StringSegmentOrdinalComparer.Seed1, StringSegmentOrdinalComparer.Seed2, StringSegmentOrdinalComparer.Factor);
             }
 
-            public override int Compare(string? x, string? y) => String.Compare(x, y, StringComparison.OrdinalIgnoreCase);
-
-            #endregion
-
-            #region StringSegment
-
-            public override bool Equals(StringSegment x, StringSegment y) => StringSegment.EqualsOrdinalIgnoreCase(x, y);
             public override int GetHashCode(StringSegment obj) => obj.GetHashCodeOrdinalIgnoreCase();
-            public override int Compare(StringSegment x, StringSegment y) => StringSegment.Compare(x, y, StringComparison.OrdinalIgnoreCase);
 
-            #endregion
-
-            #region Span
 #if NETCOREAPP2_1_OR_GREATER || NETSTANDARD2_1_OR_GREATER
-
-            public override bool Equals(ReadOnlySpan<char> x, ReadOnlySpan<char> y) => x.Equals(y, StringComparison.OrdinalIgnoreCase);
-            public override int GetHashCode(ReadOnlySpan<char> obj) => GetHashCodeOrdinalIgnoreCase(obj);
-            public override int Compare(ReadOnlySpan<char> x, ReadOnlySpan<char> y) => x.CompareTo(y, StringComparison.OrdinalIgnoreCase);
-
+            public override int GetHashCode(ReadOnlySpan<char> obj)
+                => GetHashCodeOrdinalIgnoreCase(obj, StringSegmentOrdinalComparer.Seed1, StringSegmentOrdinalComparer.Seed2, StringSegmentOrdinalComparer.Factor);
 #endif
-            #endregion
 
-            #region Object
-
-            public override bool Equals(object? obj) => obj?.GetType() == typeof(StringSegmentOrdinalIgnoreCaseComparer);
+            public override bool Equals(object? obj) => obj is StringSegmentOrdinalIgnoreCaseComparer;
             public override int GetHashCode() => typeof(StringSegmentOrdinalIgnoreCaseComparer).GetHashCode();
-
-            #endregion
 
             #endregion
 
             #region Internal Methods
 
-            internal override bool Equals(StringSegment x, string? y) => StringSegment.EqualsOrdinalIgnoreCase(x, y);
-            internal override bool Equals(StringSegmentInternal x, string y) => x.EqualsOrdinalIgnoreCase(y);
             internal override int GetHashCode(StringSegmentInternal obj) => obj.GetHashCodeOrdinalIgnoreCase();
 
             #endregion
@@ -423,246 +447,22 @@ namespace KGySoft.CoreLibraries
 
         #endregion
 
-        #region StringSegmentOrdinalRandomizedComparer
-
-        [Serializable]
-        private sealed class StringSegmentOrdinalRandomizedComparer : StringSegmentOrdinalComparer
-        {
-            #region Fields
-
-            #region Fields
-
-            internal static new readonly StringSegmentOrdinalRandomizedComparer Instance = new StringSegmentOrdinalRandomizedComparer();
-
-            #endregion
-
-            #region Instance Fields
-
-#if !NETCOREAPP3_0_OR_GREATER
-            private readonly int seed;
-            private readonly int factor1;
-            private readonly int factor2;
-#endif
-
-            #endregion
-
-            #endregion
-
-            #region Constructors
-
-#if !NETCOREAPP3_0_OR_GREATER
-            internal StringSegmentOrdinalRandomizedComparer()
-            {
-                Random rnd = ThreadSafeRandom.Instance;
-                seed = HashHelper.GetNextPrime(rnd.Next(11, 1 << 30));
-                factor1 = HashHelper.GetNextPrime(rnd.Next(11, 1 << 16));
-                factor2 = HashHelper.GetNextPrime(rnd.Next(1 << 16, 1 << 30));
-            }
-#endif
-
-            #endregion
-
-            #region Methods
-
-            #region Public Methods
-
-            public override int GetHashCode(string obj)
-            {
-                if (obj == null!)
-                    Throw.ArgumentNullException(Argument.obj);
-#if NETCOREAPP3_0_OR_GREATER
-                return obj.GetHashCode();
-#else
-                return GetHashCode(obj, 0, obj.Length);
-#endif
-            }
-
-            public override int GetHashCode(StringSegment obj)
-            {
-                if (obj.IsNull)
-                    return 0;
-#if NETCOREAPP3_0_OR_GREATER
-                return String.GetHashCode(obj.AsSpan);
-#else
-                return GetHashCode(obj.UnderlyingString!, obj.Offset, obj.Length);
-#endif
-            }
-
-#if NETCOREAPP2_1_OR_GREATER || NETSTANDARD2_1_OR_GREATER
-            public override int GetHashCode(ReadOnlySpan<char> s)
-            {
-#if NETCOREAPP3_0_OR_GREATER
-                return String.GetHashCode(s);
-#else
-                // using two factors to avoid possible bucket size match of a consumer collection, in which case the hash code would depend on the last char only
-                int result = seed;
-                for (int i = 0; i < s.Length; i++)
-                    result = result * ((i & 1) == 0 ? factor1 : factor2) + s[i];
-                return result;
-#endif
-            }
-#endif
-
-            public override bool Equals(object? obj) => obj is StringSegmentOrdinalRandomizedComparer;
-            public override int GetHashCode() => typeof(StringSegmentOrdinalRandomizedComparer).GetHashCode();
-
-            #endregion
-
-            #region Internal Methods
-
-            internal override int GetHashCode(StringSegmentInternal obj) =>
-#if NETCOREAPP3_0_OR_GREATER
-                String.GetHashCode(obj.String.AsSpan(obj.Offset, obj.Length));
-#else
-                GetHashCode(obj.String, obj.Offset, obj.Length);
-#endif
-
-            #endregion
-
-            #region Private Methods
-
-#if !NETCOREAPP3_0_OR_GREATER
-            private int GetHashCode(string s, int offset, int length)
-            {
-                // using two factors to avoid possible bucket size match of a consumer collection, in which case the hash code would depend on the last char only
-                int result = seed;
-                for (int i = offset; i < length; i++)
-                    result = result * ((i & 1) == 0 ? factor1 : factor2) + s[i];
-                return result;
-            } 
-#endif
-
-            #endregion
-
-            #endregion
-        }
-
-        #endregion
-
-        #region StringSegmentOrdinalIgnoreCaseRandomizedComparer
-
-        [Serializable]
-        private sealed class StringSegmentOrdinalIgnoreCaseRandomizedComparer : StringSegmentOrdinalIgnoreCaseComparer
-        {
-            #region Fields
-
-            #region Static Fields
-
-            internal static new readonly StringSegmentOrdinalIgnoreCaseRandomizedComparer Instance = new StringSegmentOrdinalIgnoreCaseRandomizedComparer();
-
-            #endregion
-
-            #region Instance Fields
-
-#if !NETCOREAPP3_0_OR_GREATER
-            private readonly int seed;
-            private readonly int factor1;
-            private readonly int factor2;
-#endif
-
-            #endregion
-
-            #endregion
-
-            #region Constructors
-
-#if !NETCOREAPP3_0_OR_GREATER
-            internal StringSegmentOrdinalIgnoreCaseRandomizedComparer()
-            {
-                Random rnd = ThreadSafeRandom.Instance;
-                seed = HashHelper.GetNextPrime(rnd.Next(11, 1 << 30));
-                factor1 = HashHelper.GetNextPrime(rnd.Next(11, 1 << 16));
-                factor2 = HashHelper.GetNextPrime(rnd.Next(1 << 16, 1 << 30));
-            }
-#endif
-
-            #endregion
-
-            #region Methods
-
-            #region Public Methods
-
-            public override int GetHashCode(string obj)
-            {
-                if (obj == null!)
-                    Throw.ArgumentNullException(Argument.obj);
-#if NETCOREAPP3_0_OR_GREATER
-                return obj.GetHashCode(StringComparison.OrdinalIgnoreCase);
-#else
-                return GetHashCode(obj, 0, obj.Length);
-#endif
-            }
-
-            public override int GetHashCode(StringSegment obj)
-            {
-                if (obj.IsNull)
-                    return 0;
-#if NETCOREAPP3_0_OR_GREATER
-                return String.GetHashCode(obj.AsSpan, StringComparison.OrdinalIgnoreCase);
-#else
-                return GetHashCode(obj.UnderlyingString!, obj.Offset, obj.Length);
-#endif
-            }
-
-#if NETCOREAPP2_1_OR_GREATER || NETSTANDARD2_1_OR_GREATER
-            public override int GetHashCode(ReadOnlySpan<char> s)
-            {
-#if NETCOREAPP3_0_OR_GREATER
-                return String.GetHashCode(s, StringComparison.OrdinalIgnoreCase);
-#else
-                // using two factors to avoid possible bucket size match of a consumer collection, in which case the hash code would depend on the last char only
-                int result = seed;
-                for (int i = 0; i < s.Length; i++)
-                    result = result * ((i & 1) == 0 ? factor1 : factor2) + Char.ToUpperInvariant(s[i]);
-                return result;
-#endif
-            }
-#endif
-
-            public override bool Equals(object? obj) => obj is StringSegmentOrdinalIgnoreCaseRandomizedComparer;
-            public override int GetHashCode() => typeof(StringSegmentOrdinalIgnoreCaseRandomizedComparer).GetHashCode();
-
-            #endregion
-
-            #region Internal Methods
-
-            internal override int GetHashCode(StringSegmentInternal obj) =>
-#if NETCOREAPP3_0_OR_GREATER
-                String.GetHashCode(obj.String.AsSpan(obj.Offset, obj.Length), StringComparison.OrdinalIgnoreCase);
-#else
-                GetHashCode(obj.String, obj.Offset, obj.Length);
-#endif
-
-            #endregion
-
-            #region Private Methods
-
-#if !NETCOREAPP3_0_OR_GREATER
-            private int GetHashCode(string s, int offset, int length)
-            {
-                // using two factors to avoid possible bucket size match of a consumer collection, in which case the hash code would depend on the last char only
-                int result = seed;
-                for (int i = offset; i < length; i++)
-                    result = result * ((i & 1) == 0 ? factor1 : factor2) + Char.ToUpperInvariant(s[i]);
-                return result;
-            } 
-#endif
-
-            #endregion
-
-            #endregion
-        }
-
-        #endregion
-
         #region StringSegmentOrdinalNonRandomizedComparer
 
         [Serializable]
-        private sealed class StringSegmentOrdinalNonRandomizedComparer : StringSegmentOrdinalComparer
+        private sealed class StringSegmentOrdinalNonRandomizedComparer : StringSegmentOrdinalComparerBase
         {
+            #region Constants
+
+            internal const int Seed1 = 13;
+            internal const int Seed2 = 397;
+            internal const int Factor = 1_319_691_083; // happens to be a prime, but could be any odd number
+
+            #endregion
+
             #region Fields
 
-            internal static new readonly StringSegmentOrdinalNonRandomizedComparer Instance = new StringSegmentOrdinalNonRandomizedComparer();
+            internal static readonly StringSegmentOrdinalNonRandomizedComparer Instance = new StringSegmentOrdinalNonRandomizedComparer();
 
             #endregion
 
@@ -706,7 +506,7 @@ namespace KGySoft.CoreLibraries
         #region StringSegmentOrdinalIgnoreCaseNonRandomizedComparer
 
         [Serializable]
-        private sealed class StringSegmentOrdinalIgnoreCaseNonRandomizedComparer : StringSegmentOrdinalComparer
+        private sealed class StringSegmentOrdinalIgnoreCaseNonRandomizedComparer : StringSegmentOrdinalComparerBase
         {
             #region Fields
 
@@ -749,27 +549,18 @@ namespace KGySoft.CoreLibraries
 
         #endregion
 
-        #region Constants
-
-        private const int nonRandomizedSeed1 = 13;
-        private const int nonRandomizedSeed2 = 397;
-        private const int nonRandomizedMultiplier = 1_319_691_083; // happens to be a prime, but could be any odd number
-
-        #endregion
-
         #region Properties
 
         #region Static Properties
-        
+
         /// <summary>
         /// Gets a <see cref="StringSegmentComparer"/> object that performs a case-sensitive ordinal string comparison.
         /// <br/>The methods of the returned <see cref="StringSegmentComparer"/> instance can be called with <see cref="string">string</see>, <see cref="StringSegment"/>
         /// and <see cref="ReadOnlySpan{T}"><![CDATA[ReadOnlySpan<char>]]></see> parameter values, which will not allocate new strings on any platform.
         /// </summary>
         /// <remarks>
-        /// <note>The comparer returned by this property does not generate randomized hash codes for strings no longer than 32 characters (and for longer strings it is platform-dependent).
-        /// Use the <see cref="OrdinalRandomized"/> property to get a comparer with randomized hash for any lengths on all platforms,
-        /// or the <see cref="OrdinalNonRandomized"/> property to never use randomized hash codes.</note>
+        /// <note>The comparer returned by this property generates hash codes that are stable only within the same process and <see cref="AppDomain"/>.
+        /// Use the <see cref="OrdinalNonRandomized"/> property use non-randomized hash codes.</note>
         /// </remarks>
         public static StringSegmentComparer Ordinal => StringSegmentOrdinalComparer.Instance;
 
@@ -779,9 +570,8 @@ namespace KGySoft.CoreLibraries
         /// and <see cref="ReadOnlySpan{T}"><![CDATA[ReadOnlySpan<char>]]></see> parameter values, which will not allocate new strings on any platform.
         /// </summary>
         /// <remarks>
-        /// <note>The comparer returned by this property does not generate randomized hash codes for strings no longer than 32 characters (and for longer strings it is platform-dependent).
-        /// Use the <see cref="OrdinalIgnoreCaseRandomized"/> property to get a comparer with randomized hash for any lengths on all platforms,
-        /// or the <see cref="OrdinalIgnoreCaseNonRandomized"/> property to never use randomized hash codes.</note>
+        /// <note>The comparer returned by this property generates hash codes that are stable only within the same process and <see cref="AppDomain"/>.
+        /// Use the <see cref="OrdinalIgnoreCaseNonRandomized"/> property use non-randomized hash codes.</note>
         /// </remarks>
         public static StringSegmentComparer OrdinalIgnoreCase => StringSegmentOrdinalIgnoreCaseComparer.Instance;
 
@@ -814,16 +604,20 @@ namespace KGySoft.CoreLibraries
         public static StringSegmentComparer CurrentCultureIgnoreCase => new StringSegmentCultureAwareComparer(CultureInfo.CurrentCulture, true);
 
         /// <summary>
-        /// Gets a <see cref="StringSegmentComparer"/> object that performs a case-sensitive ordinal string comparison. The returned comparer is functionally equivalent
-        /// with <see cref="Ordinal"/> but it ensures that the hash code of a specific string is stable only within the same process and <see cref="AppDomain"/>.
+        /// Gets a <see cref="StringSegmentComparer"/> object that performs a case-sensitive ordinal string comparison.
+        /// The returned comparer is functionally equivalent with <see cref="Ordinal"/>.
         /// </summary>
-        public static StringSegmentComparer OrdinalRandomized => StringSegmentOrdinalRandomizedComparer.Instance;
+        [Obsolete("Since V11 it is the same as Ordinal.")]
+        [EditorBrowsable(EditorBrowsableState.Never)]
+        public static StringSegmentComparer OrdinalRandomized => Ordinal;
 
         /// <summary>
-        /// Gets a <see cref="StringSegmentComparer"/> object that performs a case-insensitive ordinal string comparison. The returned comparer is functionally equivalent
-        /// with <see cref="OrdinalIgnoreCase"/> but it ensures that the hash code of a specific string is stable only within the same process and <see cref="AppDomain"/>.
+        /// Gets a <see cref="StringSegmentComparer"/> object that performs a case-insensitive ordinal string comparison.
+        /// The returned comparer is functionally equivalent with <see cref="OrdinalIgnoreCase"/>.
         /// </summary>
-        public static StringSegmentComparer OrdinalIgnoreCaseRandomized => StringSegmentOrdinalIgnoreCaseRandomizedComparer.Instance;
+        [Obsolete("Since V11 it is the same as OrdinalIgnoreCase.")]
+        [EditorBrowsable(EditorBrowsableState.Never)]
+        public static StringSegmentComparer OrdinalIgnoreCaseRandomized => OrdinalIgnoreCase;
 
         /// <summary>
         /// Gets a <see cref="StringSegmentComparer"/> object that performs a case-sensitive ordinal string comparison. The returned comparer is functionally equivalent
@@ -949,53 +743,322 @@ namespace KGySoft.CoreLibraries
 
         [MethodImpl(MethodImpl.AggressiveInlining)]
         internal static int GetHashCodeOrdinal(string s)
-        {
-            return GetHashCodeOrdinalNonRandomized(s);
-        }
+            => GetHashCodeOrdinal(s, StringSegmentOrdinalComparer.Seed1, StringSegmentOrdinalComparer.Seed2, StringSegmentOrdinalComparer.Factor);
 
         [MethodImpl(MethodImpl.AggressiveInlining)]
         internal static int GetHashCodeOrdinal(string s, int offset, int length)
-        {
-            return GetHashCodeOrdinalNonRandomized(s, offset, length);
-        }
+            => GetHashCodeOrdinal(s, offset, length, StringSegmentOrdinalComparer.Seed1, StringSegmentOrdinalComparer.Seed2, StringSegmentOrdinalComparer.Factor);
 
 #if NETCOREAPP2_1_OR_GREATER || NETSTANDARD2_1_OR_GREATER
         [MethodImpl(MethodImpl.AggressiveInlining)]
         internal static int GetHashCodeOrdinal(ReadOnlySpan<char> s)
-        {
-            return GetHashCodeOrdinalNonRandomized(s);
-        }
+            => GetHashCodeOrdinal(s, StringSegmentOrdinalComparer.Seed1, StringSegmentOrdinalComparer.Seed2, StringSegmentOrdinalComparer.Factor);
 #endif
 
         [MethodImpl(MethodImpl.AggressiveInlining)]
         internal static int GetHashCodeOrdinalIgnoreCase(string s)
-        {
-
-            return GetHashCodeOrdinalIgnoreCaseNonRandomized(s);
-        }
+            => GetHashCodeOrdinalIgnoreCase(s, StringSegmentOrdinalComparer.Seed1, StringSegmentOrdinalComparer.Seed2, StringSegmentOrdinalComparer.Factor);
 
         [MethodImpl(MethodImpl.AggressiveInlining)]
         internal static int GetHashCodeOrdinalIgnoreCase(string s, int offset, int length)
-        {
-            return GetHashCodeOrdinalIgnoreCaseNonRandomized(s, offset, length);
-        }
-
-#if NETCOREAPP2_1_OR_GREATER || NETSTANDARD2_1_OR_GREATER
-        [MethodImpl(MethodImpl.AggressiveInlining)]
-        internal static int GetHashCodeOrdinalIgnoreCase(ReadOnlySpan<char> s)
-        {
-            return GetHashCodeOrdinalIgnoreCaseNonRandomized(s);
-        }
-#endif
+            => GetHashCodeOrdinalIgnoreCase(s, offset, length, StringSegmentOrdinalComparer.Seed1, StringSegmentOrdinalComparer.Seed2, StringSegmentOrdinalComparer.Factor);
 
         #endregion
 
         #region Private Methods
 
+        #region Ordinal
+
+        [SecuritySafeCritical]
+        [MethodImpl(MethodImpl.AggressiveInlining)]
+        private static int GetHashCodeOrdinal(string s, uint seed1, uint seed2, uint factor)
+        {
+#if NETFRAMEWORK || NETSTANDARD2_0
+            if (EnvironmentHelper.IsPartiallyTrustedDomain)
+                return GetHashCodeOrdinalPartiallyTrusted(s, 0, s.Length, seed1, seed2, factor);
+#endif
+
+            uint hash1 = seed1;
+            uint hash2 = seed2;
+            int len = s.Length;
+            int rem = len;
+
+            unsafe
+            {
+                fixed (char* ptrString = s)
+                {
+                    // Exploiting that .NET strings are null terminated, so we may process also the null terminator.
+                    Debug.Assert(ptrString[s.Length] == '\0', "Strings expected to be null terminated");
+                    Debug.Assert(((int)ptrString & 3) == 0, "A managed string should start at 4 bytes boundary");
+
+                    // Processing 4 chars (2 dword items) in one iteration. If length is 4x + 3, we consume the null terminator, too.
+                    uint* posDword = (uint*)ptrString;
+                    while (rem > 2)
+                    {
+                        rem -= 4;
+                        hash1 = (hash1.RotateOrShiftLeft(5) + hash1) ^ posDword[0];
+                        hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ posDword[1];
+                        posDword += 2;
+                    }
+
+                    // Last 1 or 2 chars. If length is 4x + 1, we consume the null terminator, too.
+                    if (rem > 0)
+                        hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ posDword[0];
+
+                    // Making sure the last char affects the low 16 bits of the hash. It improves the quality of the hash for bitwise and hashing.
+                    if (BitConverter.IsLittleEndian)
+                    {
+                        if ((len & 1) == 0 && len > 0)
+                            hash2 ^= ptrString[len - 1];
+                    }
+                    else if ((len & 1) != 0 && len > 0)
+                        hash2 ^= ptrString[len - 1];
+                }
+            }
+
+            return (int)(hash1 + hash2 * factor);
+        }
+
+        [SecuritySafeCritical]
+        [MethodImpl(MethodImpl.AggressiveInlining)]
+        private static int GetHashCodeOrdinal(string s, int offset, int length, uint seed1, uint seed2, uint factor)
+        {
+#if NETFRAMEWORK || NETSTANDARD2_0
+            if (EnvironmentHelper.IsPartiallyTrustedDomain)
+                return GetHashCodeOrdinalPartiallyTrusted(s, offset, length, seed1, seed2, factor);
+#endif
+
+            uint hash1 = seed1;
+            uint hash2 = seed2;
+
+            unsafe
+            {
+                fixed (char* ptrString = s)
+                {
+                    // This is a slower version of the full-string processing algorithm. Here we must not go beyond the specified section.
+                    byte* pos = (byte*)(ptrString + offset);
+                    char* end = (char*)pos + length - 4;
+                    while (pos <= end)
+                    {
+                        hash1 = (hash1.RotateOrShiftLeft(5) + hash1) ^ pos[0].ReadUnaligned<uint>();
+                        hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ pos[4].ReadUnaligned<uint>();
+                        pos += 8;
+                    }
+
+                    // The last 1-3 chars. Though little and big endian architectures produce a different result
+                    // for the same seeds and factor, we need to be compatible with the optimized version when the null terminator is also processed.
+                    // Also, making sure that the last character makes a difference on the low 16 bits just like in the optimized version.
+                    switch (length & 3)
+                    {
+                        case 3:
+                            hash1 = (hash1.RotateOrShiftLeft(5) + hash1) ^ pos[0].ReadUnaligned<uint>();
+                            if (BitConverter.IsLittleEndian)
+                                hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ *(char*)(pos + 4);
+                            else
+                            {
+                                uint last = *(char*)(pos + 4);
+                                hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ (last << 16);
+                                hash2 ^= last;
+                            }
+
+                            break;
+                        
+                        case 2:
+                            hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ pos[0].ReadUnaligned<uint>();
+                            if (BitConverter.IsLittleEndian)
+                                hash2 ^= *(char*)(pos + 2);
+                            break;
+                        
+                        case 1:
+                            if (BitConverter.IsLittleEndian)
+                                hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ *(char*)pos;
+                            else
+                            {
+                                uint last = *(char*)pos;
+                                hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ (last << 16);
+                                hash2 ^= last;
+                            }
+
+                            break;
+
+                        case 0 when BitConverter.IsLittleEndian && length > 0:
+                            hash2 ^= *(char*)(pos - 2);
+                            break;
+                    }
+                }
+            }
+
+            return (int)(hash1 + hash2 * factor);
+        }
+
+#if NETCOREAPP2_1_OR_GREATER || NETSTANDARD2_1_OR_GREATER
+        [SecuritySafeCritical]
+        [MethodImpl(MethodImpl.AggressiveInlining)]
+        private static int GetHashCodeOrdinal(ReadOnlySpan<char> s, uint seed1, uint seed2, uint factor)
+        {
+            // Same as the string version. Cannot remove the other one because the span version is not available on all platforms.
+            uint hash1 = seed1;
+            uint hash2 = seed2;
+            int length = s.Length;
+
+            unsafe
+            {
+                fixed (char* ptrSpan = s)
+                {
+                    byte* pos = (byte*)ptrSpan;
+                    char* end = (char*)pos + length - 4;
+                    while (pos <= end)
+                    {
+                        hash1 = (hash1.RotateOrShiftLeft(5) + hash1) ^ pos[0].ReadUnaligned<uint>();
+                        hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ pos[4].ReadUnaligned<uint>();
+                        pos += 8;
+                    }
+
+                    switch (length & 3)
+                    {
+                        case 3:
+                            hash1 = (hash1.RotateOrShiftLeft(5) + hash1) ^ pos[0].ReadUnaligned<uint>();
+                            if (BitConverter.IsLittleEndian)
+                                hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ *(char*)(pos + 4);
+                            else
+                            {
+                                uint last = *(char*)(pos + 4);
+                                hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ (last << 16);
+                                hash2 ^= last;
+                            }
+
+                            break;
+
+                        case 2:
+                            hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ pos[0].ReadUnaligned<uint>();
+                            if (BitConverter.IsLittleEndian)
+                                hash2 ^= *(char*)(pos + 2);
+                            break;
+
+                        case 1:
+                            if (BitConverter.IsLittleEndian)
+                                hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ *(char*)pos;
+                            else
+                            {
+                                uint last = *(char*)pos;
+                                hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ (last << 16);
+                                hash2 ^= last;
+                            }
+
+                            break;
+
+                        case 0 when BitConverter.IsLittleEndian && length > 0:
+                            hash2 ^= *(char*)(pos - 2);
+                            break;
+                    }
+                }
+            }
+
+            return (int)(hash1 + hash2 * factor);
+        }
+#endif
+
+#if NETFRAMEWORK || NETSTANDARD2_0
+        [MethodImpl(MethodImpl.AggressiveInlining)]
+        private static int GetHashCodeOrdinalPartiallyTrusted(string s, int offset, int length, uint seed1, uint seed2, uint factor)
+        {
+            uint hash1 = seed1;
+            uint hash2 = seed2;
+
+            // The fallback implementation without using pointers. It always produces the same result as the pointer-using version on little-endian architectures.
+            // Though it could be any custom algorithm, it ended up very similar to GetHashCodeOrdinalNonRandomizedCompatible (except that it does not demand real rotations),
+            // as this is actually still faster than processing a single character in one iteration.
+            int pos = offset;
+            int end = pos + length - 4;
+            while (pos <= end)
+            {
+                hash1 = (hash1.RotateOrShiftLeft(5) + hash1) ^ (s[pos] | ((uint)s[pos + 1] << 16));
+                hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ (s[pos + 2] | ((uint)s[pos + 3] << 16));
+                pos += 4;
+            }
+
+            switch (length & 3)
+            {
+                case 3:
+                    uint value1 = s[pos] | ((uint)s[pos + 1] << 16);
+                    hash1 = (hash1.RotateOrShiftLeft(5) + hash1) ^ value1;
+                    hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ s[pos + 2];
+                    break;
+
+                case 2:
+                    hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ (s[pos] | ((uint)s[pos + 1] << 16));
+                    hash2 ^= s[pos + 1];
+                    break;
+
+                case 1:
+                    hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ s[pos];
+                    break;
+
+                case 0 when length > 0:
+                    hash2 ^= s[pos - 1];
+                    break;
+            }
+
+            return (int)(hash1 + hash2 * factor);
+        }
+#endif
+
+        #endregion
+
+        #region OrdinalIgnoreCase
+
+        [SecuritySafeCritical]
+        [MethodImpl(MethodImpl.AggressiveInlining)]
+        private static int GetHashCodeOrdinalIgnoreCase(string s, uint seed1, uint seed2, uint factor)
+        {
+#if NETFRAMEWORK || NETSTANDARD2_0
+            if (EnvironmentHelper.IsPartiallyTrustedDomain)
+                return GetHashCodeOrdinalIgnoreCasePartiallyTrusted(s, 0, s.Length, seed1, seed2, factor);
+#endif
+
+            throw new NotImplementedException();
+        }
+
+        [SecuritySafeCritical]
+        [MethodImpl(MethodImpl.AggressiveInlining)]
+        private static int GetHashCodeOrdinalIgnoreCase(string s, int offset, int length, uint seed1, uint seed2, uint factor)
+        {
+#if NETFRAMEWORK || NETSTANDARD2_0
+            if (EnvironmentHelper.IsPartiallyTrustedDomain)
+                return GetHashCodeOrdinalIgnoreCasePartiallyTrusted(s, offset, length, seed1, seed2, factor);
+#endif
+
+            throw new NotImplementedException();
+        }
+
+#if NETCOREAPP2_1_OR_GREATER || NETSTANDARD2_1_OR_GREATER
+        [SecuritySafeCritical]
+        [MethodImpl(MethodImpl.AggressiveInlining)]
+        private static int GetHashCodeOrdinalIgnoreCase(ReadOnlySpan<char> s, uint seed1, uint seed2, uint factor)
+        {
+            throw new NotImplementedException();
+        }
+#endif
+
+#if NETFRAMEWORK || NETSTANDARD2_0
+        [MethodImpl(MethodImpl.AggressiveInlining)]
+        private static int GetHashCodeOrdinalIgnoreCasePartiallyTrusted(string s, int offset, int length, uint seed1, uint seed2, uint factor)
+        {
+            throw new NotImplementedException();
+        }
+#endif
+
+        #endregion
+
+        #region OrdinalNonRandomized
+
         [SecuritySafeCritical]
         [MethodImpl(MethodImpl.AggressiveInlining)]
         private static int GetHashCodeOrdinalNonRandomized(string s)
         {
+            // This method is almost the same as the randomized ordinal hash code with fix seeds and factor, and is quite similar to the legacy .NET Framework string
+            // hashing. But unlike in the randomized case, we use this optimized overload with the possible processing null-terminator on little endian CPUs only,
+            // and calling the non-optimized compatible implementation otherwise to ensure the same result on every architecture.
             if (!BitConverter.IsLittleEndian
 #if NETFRAMEWORK || NETSTANDARD2_0
                 || EnvironmentHelper.IsPartiallyTrustedDomain
@@ -1005,36 +1068,40 @@ namespace KGySoft.CoreLibraries
                 return GetHashCodeOrdinalNonRandomizedCompatible(s, 0, s.Length);
             }
 
-            // This method is similar to the old Framework non-randomized hash calculation, but it's stable across architectures.
-            // Exploiting that .NET strings are null terminated, so we may process also the null terminator.
-            uint hash1 = nonRandomizedSeed1;
-            uint hash2 = nonRandomizedSeed2;
-
-            int length = s.Length;
+            uint hash1 = StringSegmentOrdinalNonRandomizedComparer.Seed1;
+            uint hash2 = StringSegmentOrdinalNonRandomizedComparer.Seed2;
+            int len = s.Length;
+            int rem = len;
 
             unsafe
             {
                 fixed (char* ptrString = s)
                 {
+                    // Exploiting that .NET strings are null terminated, so we may process also the null terminator.
                     Debug.Assert(ptrString[s.Length] == '\0', "Strings expected to be null terminated");
-                    Debug.Assert(((int)ptrString & 3) == 0, "Managed string should start at 4 bytes boundary");
+                    Debug.Assert(((int)ptrString & 3) == 0, "A managed string should start at 4 bytes boundary");
 
                     // Processing 4 chars (2 dword items) in one iteration.
                     uint* posDword = (uint*)ptrString;
-                    while (length > 2)
+                    while (rem > 2)
                     {
-                        length -= 4;
+                        // Note: unlike in the randomized case, we perform a real rotate on all platforms to ensure the same result.
+                        rem -= 4;
                         hash1 = (hash1.RotateLeft(5) + hash1) ^ posDword[0];
                         hash2 = (hash2.RotateLeft(5) + hash2) ^ posDword[1];
                         posDword += 2;
                     }
 
-                    if (length > 0)
+                    if (rem > 0)
                         hash2 = (hash2.RotateLeft(5) + hash2) ^ posDword[0];
+
+                    // Making sure the last char affects the low 16 bits of the hash. It improves the quality of the hash for bitwise and hashing.
+                    if ((len & 1) == 0 && len > 0)
+                        hash2 ^= ptrString[len - 1];
                 }
             }
 
-            return (int)(hash1 + hash2 * nonRandomizedMultiplier);
+            return (int)(hash1 + hash2 * StringSegmentOrdinalNonRandomizedComparer.Factor);
         }
 
         [SecuritySafeCritical]
@@ -1045,108 +1112,92 @@ namespace KGySoft.CoreLibraries
 #if NETFRAMEWORK || NETSTANDARD2_0
                 || EnvironmentHelper.IsPartiallyTrustedDomain // pointers
 #endif
-#if !NETCOREAPP3_0_OR_GREATER
-                || (offset & 1) == 1 // unaligned uints (ReadUnaligned is not too performant in older targets)
-#endif
                 )
             {
                 return GetHashCodeOrdinalNonRandomizedCompatible(s, offset, length);
             }
 
-            uint hash1 = nonRandomizedSeed1;
-            uint hash2 = nonRandomizedSeed2;
+            uint hash1 = StringSegmentOrdinalNonRandomizedComparer.Seed1;
+            uint hash2 = StringSegmentOrdinalNonRandomizedComparer.Seed2;
 
             unsafe
             {
                 fixed (char* ptrString = s)
                 {
-#if NETCOREAPP3_0_OR_GREATER // Not using older frameworks here because of the not too performant ReadUnaligned implementation
                     byte* pos = (byte*)(ptrString + offset);
-                    while (length >= 4)
+                    char* end = (char*)pos + length - 4;
+                    while (pos <= end)
                     {
-                        length -= 4;
                         hash1 = (hash1.RotateLeft(5) + hash1) ^ pos[0].ReadUnaligned<uint>();
                         hash2 = (hash2.RotateLeft(5) + hash2) ^ pos[4].ReadUnaligned<uint>();
                         pos += 8;
                     }
 
-                    switch (length)
+                    switch (length & 3)
                     {
                         case 3:
                             hash1 = (hash1.RotateLeft(5) + hash1) ^ pos[0].ReadUnaligned<uint>();
-                            hash2 = (hash2.RotateLeft(5) + hash2) ^ *(char*)&pos[4];
+                            hash2 = (hash2.RotateLeft(5) + hash2) ^ *(char*)(pos + 4);
                             break;
+
                         case 2:
                             hash2 = (hash2.RotateLeft(5) + hash2) ^ pos[0].ReadUnaligned<uint>();
+                            hash2 ^= *(char*)(pos + 2);
                             break;
+
                         case 1:
                             hash2 = (hash2.RotateLeft(5) + hash2) ^ *(char*)pos;
                             break;
-                    }
-#else
-                    // alignment for uint is alright here as offset is always even
-                    Debug.Assert((offset & 1) == 0);
-                    uint* posDword = (uint*)(ptrString + offset);
-                    while (length >= 4)
-                    {
-                        length -= 4;
-                        hash1 = (hash1.RotateLeft(5) + hash1) ^ posDword[0];
-                        hash2 = (hash2.RotateLeft(5) + hash2) ^ posDword[1];
-                        posDword += 2;
-                    }
 
-                    switch (length)
-                    {
-                        case 3:
-                            hash1 = (hash1.RotateLeft(5) + hash1) ^ posDword[0];
-                            hash2 = (hash2.RotateLeft(5) + hash2) ^ ((char*)posDword)[2];
-                            break;
-                        case 2:
-                            hash2 = (hash2.RotateLeft(5) + hash2) ^ posDword[0];
-                            break;
-                        case 1:
-                            hash2 = (hash2.RotateLeft(5) + hash2) ^ *(char*)posDword;
+                        case 0 when length > 0:
+                            hash2 ^= *(char*)(pos - 2);
                             break;
                     }
-#endif
                 }
             }
 
-            return (int)(hash1 + hash2 * nonRandomizedMultiplier);
+            return (int)(hash1 + hash2 * StringSegmentOrdinalNonRandomizedComparer.Factor);
         }
 
         [MethodImpl(MethodImpl.AggressiveInlining)]
         private static int GetHashCodeOrdinalNonRandomizedCompatible(string s, int offset, int length)
         {
-            uint hash1 = nonRandomizedSeed1;
-            uint hash2 = nonRandomizedSeed2;
+            uint hash1 = StringSegmentOrdinalNonRandomizedComparer.Seed1;
+            uint hash2 = StringSegmentOrdinalNonRandomizedComparer.Seed2;
 
-            // the fallback implementation for any endianness without using pointers
+            // The fallback implementation for any endianness without using pointers.
             int pos = offset;
-            while (length >= 4)
+            int end = pos + length - 4;
+            while (pos <= end)
             {
-                length -= 4;
                 hash1 = (hash1.RotateLeft(5) + hash1) ^ (s[pos] | ((uint)s[pos + 1] << 16));
                 hash2 = (hash2.RotateLeft(5) + hash2) ^ (s[pos + 2] | ((uint)s[pos + 3] << 16));
                 pos += 4;
             }
 
-            switch (length)
+            switch (length & 3)
             {
                 case 3:
-                    uint value1 = s[pos + 0] | ((uint)s[pos + 1] << 16);
+                    uint value1 = s[pos] | ((uint)s[pos + 1] << 16);
                     hash1 = (hash1.RotateLeft(5) + hash1) ^ value1;
                     hash2 = (hash2.RotateLeft(5) + hash2) ^ s[pos + 2];
                     break;
+
                 case 2:
-                    hash2 = (hash2.RotateLeft(5) + hash2) ^ (s[pos + 0] | ((uint)s[pos + 1] << 16));
+                    hash2 = (hash2.RotateLeft(5) + hash2) ^ (s[pos] | ((uint)s[pos + 1] << 16));
+                    hash2 ^= s[pos + 1];
                     break;
+
                 case 1:
                     hash2 = (hash2.RotateLeft(5) + hash2) ^ s[pos];
                     break;
+
+                case 0 when length > 0:
+                    hash2 ^= s[pos - 1];
+                    break;
             }
 
-            return (int)(hash1 + hash2 * nonRandomizedMultiplier);
+            return (int)(hash1 + hash2 * StringSegmentOrdinalNonRandomizedComparer.Factor);
         }
 
 #if NETCOREAPP2_1_OR_GREATER || NETSTANDARD2_1_OR_GREATER
@@ -1154,11 +1205,10 @@ namespace KGySoft.CoreLibraries
         [MethodImpl(MethodImpl.AggressiveInlining)]
         private static int GetHashCodeOrdinalNonRandomized(ReadOnlySpan<char> s)
         {
-            uint hash1 = nonRandomizedSeed1;
-            uint hash2 = nonRandomizedSeed2;
+            uint hash1 = StringSegmentOrdinalNonRandomizedComparer.Seed1;
+            uint hash2 = StringSegmentOrdinalNonRandomizedComparer.Seed2;
             int length = s.Length;
 
-#if NETCOREAPP3_0_OR_GREATER // Not using in .NET Core/Standard 2.1 because of the not too performant ReadUnaligned implementation
             if (BitConverter.IsLittleEndian)
             {
                 unsafe
@@ -1178,7 +1228,7 @@ namespace KGySoft.CoreLibraries
                         {
                             case 3:
                                 hash1 = (hash1.RotateLeft(5) + hash1) ^ pos[0].ReadUnaligned<uint>();
-                                hash2 = (hash2.RotateLeft(5) + hash2) ^ *(char*)&pos[4];
+                                hash2 = (hash2.RotateLeft(5) + hash2) ^ *(char*)(pos + 4);
                                 break;
                             case 2:
                                 hash2 = (hash2.RotateLeft(5) + hash2) ^ pos[0].ReadUnaligned<uint>();
@@ -1191,7 +1241,6 @@ namespace KGySoft.CoreLibraries
                 }
             }
             else
-#endif
             {
                 // Not grouping chars to uint to ensure same result on little/big endian architectures.
                 int pos = 0;
@@ -1219,14 +1268,18 @@ namespace KGySoft.CoreLibraries
                 }
             }
 
-            return (int)(hash1 + hash2 * nonRandomizedMultiplier);
+            return (int)(hash1 + hash2 * StringSegmentOrdinalNonRandomizedComparer.Factor);
         }
 #endif
+
+        #endregion
+
+        #region OrdinalIgnoreCaseNonRandomized
 
         [MethodImpl(MethodImpl.AggressiveInlining)]
         private static int GetHashCodeOrdinalIgnoreCaseNonRandomized(string s)
         {
-            // TODO: refactor
+            throw new NotImplementedException();
             var result = 13;
 
             // ReSharper disable once ForCanBeConvertedToForeach - performance
@@ -1251,7 +1304,7 @@ namespace KGySoft.CoreLibraries
         [MethodImpl(MethodImpl.AggressiveInlining)]
         private static int GetHashCodeOrdinalIgnoreCaseNonRandomized(ReadOnlySpan<char> s)
         {
-            // TODO
+            throw new NotImplementedException();
             var result = 13;
 
             // ReSharper disable once ForCanBeConvertedToForeach - performance
@@ -1261,6 +1314,8 @@ namespace KGySoft.CoreLibraries
             return result;
         }
 #endif
+
+        #endregion
 
         #endregion
 

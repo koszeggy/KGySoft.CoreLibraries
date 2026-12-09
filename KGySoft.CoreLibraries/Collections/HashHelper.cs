@@ -28,7 +28,7 @@ namespace KGySoft.Collections
         /// <summary>
         /// The maximum prime value smaller than 0x7FEFFFFF, which is the value of Array.MaxArrayLength.
         /// </summary>
-        private const int maxPrime = 0x7FEFFFFD;
+        internal const int MaxPrime = 0x7FEFFFFD;
 
         #endregion
 
@@ -71,8 +71,8 @@ namespace KGySoft.Collections
 
         internal static int GetPrime(int min)
         {
-            if (min >= maxPrime)
-                return maxPrime;
+            if (min >= MaxPrime)
+                return MaxPrime;
 
             foreach (int prime in primes)
             {
@@ -109,14 +109,14 @@ namespace KGySoft.Collections
 
         internal static int GetNextPrime(int min)
         {
-            for (int i = min | 1; i < maxPrime; i += 2)
+            for (int i = min | 1; i < MaxPrime; i += 2)
             {
                 if (IsPrime(i))
                     return i;
             }
 
             // Int32.MaxValue is also a prime value so it would be correct to return that in a public method
-            return maxPrime;
+            return MaxPrime;
         }
 
         #endregion

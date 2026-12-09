@@ -78,6 +78,20 @@ namespace KGySoft.CoreLibraries
 #endif
         }
 
+        /// <summary>
+        /// Rotates or shifts bits based on the platform target. Use only when the result does not need to be the same on all platforms.
+        /// </summary>
+        [MethodImpl(MethodImpl.AggressiveInlining)]
+        internal static uint RotateOrShiftLeft(this uint value, int offset)
+        {
+#if NETCOREAPP3_0_OR_GREATER
+            return BitOperations.RotateLeft(value, offset);
+#else
+            // makes a difference in performance in a 32-bit process, or on Framework 3.5, regardless the bit size.
+            return value << offset;
+#endif
+        }
+
         #endregion
     }
 }
