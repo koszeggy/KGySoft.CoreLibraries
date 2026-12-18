@@ -18,6 +18,7 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using System.Text;
 using System.Threading;
 
 using KGySoft.Collections;
@@ -176,16 +177,18 @@ namespace KGySoft.CoreLibraries.PerformanceTests.CoreLibraries
             return (int)(hash1 + hash2 * factor);
         }
 
+        [MethodImpl(MethodImpl.AggressiveInlining)]
         private static int GetHashCodeOrdinalNonRandomized_0_Old(string s)
         {
             var result = 13;
 
-            // ReSharper disable once ForCanBeConvertedToForeach - performance
+            // ReSharper disable once ForCanBeConvertedToForeach
             for (int i = 0; i < s.Length; i++)
                 result = result * 397 + s[i];
 
             return result;
         }
+
 
         private unsafe static int GetHashCodeOrdinalNonRandomized_1_Baseline(string s)
         {
@@ -263,6 +266,479 @@ namespace KGySoft.CoreLibraries.PerformanceTests.CoreLibraries
         }
 #endif
 
+        [MethodImpl(MethodImpl.AggressiveInlining)]
+        private static int GetHashCodeOrdinalIgnoreCaseNonRandomized_0_Old(string s)
+        {
+            var result = 13;
+
+            // ReSharper disable once ForCanBeConvertedToForeach
+            for (int i = 0; i < s.Length; i++)
+                result = result * 397 + Char.ToUpperInvariant(s[i]);
+
+            return result;
+        }
+
+        [MethodImpl(MethodImpl.AggressiveInlining)]
+        private static int GetHashCodeOrdinalIgnoreCase_1_Compatible(string s, int offset, int length, uint seed1, uint seed2, uint factor)
+        {
+            s = s.ToUpperInvariant();
+            uint hash1 = seed1;
+            uint hash2 = seed2;
+
+            // The fallback implementation without using pointers. It always produces the same result as the pointer-using version on little-endian architectures.
+            // Though it could be any custom algorithm, it ended up very similar to GetHashCodeOrdinalNonRandomizedCompatible (except that it does not demand real rotations),
+            // as this is actually still faster than processing a single character in one iteration.
+            int pos = offset;
+            int end = pos + length - 4;
+            while (pos <= end)
+            {
+                hash1 = (hash1.RotateOrShiftLeft(5) + hash1) ^ (s[pos] | ((uint)s[pos + 1] << 16));
+                hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ (s[pos + 2] | ((uint)s[pos + 3] << 16));
+                pos += 4;
+            }
+
+            switch (length & 3)
+            {
+                case 3:
+                    uint value1 = s[pos] | ((uint)s[pos + 1] << 16);
+                    hash1 = (hash1.RotateOrShiftLeft(5) + hash1) ^ value1;
+                    hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ s[pos + 2];
+                    break;
+
+                case 2:
+                    hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ (s[pos] | ((uint)s[pos + 1] << 16));
+                    hash2 ^= s[pos + 1];
+                    break;
+
+                case 1:
+                    hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ s[pos];
+                    break;
+
+                case 0 when length > 0:
+                    hash2 ^= s[pos - 1];
+                    break;
+            }
+
+            return (int)(hash1 + hash2 * factor);
+        }
+
+        [MethodImpl(MethodImpl.AggressiveInlining)]
+        private static int GetHashCodeOrdinalIgnoreCase_2_CompatibleAsciiOpt(string s, int offset, int length, uint seed1, uint seed2, uint factor)
+        {
+            static bool IsAscii(uint value) => (value & ~0x007F_007Fu) == 0;
+            static char ToLowerAscii(char c) => (uint)(c - 'A') <= (uint)(c - 'Z') ? (char)(c | 0x20) : c;
+
+            const uint asciiPairToLowerMask = 0x0020_0020u;
+            const uint asciiCharToLowerMask = 0x0020u;
+            uint hash1 = seed1;
+            uint hash2 = seed2;
+
+            // The fallback implementation without using pointers. It always produces the same result as the pointer-using version on little-endian architectures.
+            // Though it could be any custom algorithm, it ended up very similar to GetHashCodeOrdinalNonRandomizedCompatible (except that it does not demand real rotations),
+            // as this is actually still faster than processing a single character in one iteration.
+            int pos = offset;
+            int end = pos + length - 4;
+            while (pos <= end)
+            {
+                uint pair1 = s[pos] | ((uint)s[pos + 1] << 16);
+                uint pair2 = s[pos + 2] | ((uint)s[pos + 3] << 16);
+                if (!IsAscii(pair1 | pair2))
+                    goto NotAscii;
+                hash1 = (hash1.RotateOrShiftLeft(5) + hash1) ^ (pair1 | asciiPairToLowerMask);
+                hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ (pair2 | asciiPairToLowerMask);
+                pos += 4;
+            }
+
+            switch (length & 3)
+            {
+                case 3:
+                    uint pair1 = s[pos] | ((uint)s[pos + 1] << 16);
+                    uint pair2 = s[pos + 2];
+                    if (!IsAscii(pair1 | pair2))
+                        goto NotAscii;
+                    hash1 = (hash1.RotateOrShiftLeft(5) + hash1) ^ (pair1 | asciiPairToLowerMask);
+                    hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ (pair2 | asciiCharToLowerMask);
+                    break;
+
+                case 2:
+                    pair1 = s[pos] | ((uint)s[pos + 1] << 16);
+                    if (!IsAscii(pair1))
+                        goto NotAscii;
+                    hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ (pair1 | asciiPairToLowerMask);
+                    hash2 ^= ToLowerAscii(s[pos + 1]);
+                    break;
+
+                case 1:
+                    pair1 = s[pos];
+                    if (!IsAscii(pair1))
+                        goto NotAscii;
+                    hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ (pair1 | asciiCharToLowerMask);
+                    break;
+
+                case 0 when length > 0:
+                    hash2 ^= ToLowerAscii(s[pos - 1]);
+                    break;
+            }
+
+            return (int)(hash1 + hash2 * factor);
+
+        NotAscii:
+            return GetHashCodeOrdinalIgnoreCaseSlow_4_AdvancingSimple(s, pos, length - pos, hash1, hash2, factor);
+        }
+
+        [MethodImpl(MethodImpl.AggressiveInlining)]
+        private static int GetHashCodeOrdinalIgnoreCaseSlow_1_Simple(string s, int pos, int length, uint hash1, uint hash2, uint factor)
+        {
+            bool isOdd = true;
+            while (pos < length)
+            {
+                uint value;
+                char c = s[pos];
+                pos += 1;
+                char low;
+                if (Char.IsHighSurrogate(c) && pos < length && Char.IsLowSurrogate(low = s[pos]))
+                {
+                    pos += 1;
+#if NETCOREAPP3_0_OR_GREATER
+                    value = (uint)Rune.ToLowerInvariant(new Rune(c, low)).Value;
+                    if (!BitConverter.IsLittleEndian)
+                        value = value.RotateLeft(16);
+#else
+                    string lower = new String([c, low]).ToLowerInvariant();
+                    value = lower[0] | (uint)lower[1] << 16;
+#endif
+                }
+                else
+                {
+                    value = c.ToLowerOrdinal();
+                    if (pos < length && !Char.IsHighSurrogate(c = s[pos]))
+                    {
+                        pos += 1;
+                        value |= ((uint)c.ToLowerOrdinal() << 16);
+                    }
+                }
+
+                if (isOdd)
+                    hash1 = (hash1.RotateOrShiftLeft(5) + hash1) ^ value;
+                else
+                    hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ value;
+                isOdd = !isOdd;
+            }
+
+            // Applying the last non-surrogate char to make sure that the last char affects the low 16 bits.
+            // Unlike for the case-sensitive hash code, we always do this for the last char here, because we don't know how many characters Advance processed.
+            char last = s[pos - 1];
+            if (!Char.IsSurrogate(last))
+                hash2 ^= last.ToLowerOrdinal();
+            return (int)(hash1 + hash2 * factor);
+        }
+
+        [MethodImpl(MethodImpl.AggressiveInlining)]
+        private static int GetHashCodeOrdinalIgnoreCaseSlow_1b_SimpleUnrolled(string s, int pos, int length, uint hash1, uint hash2, uint factor)
+        {
+            while (pos < length)
+            {
+                uint value;
+                char c = s[pos];
+                pos += 1;
+                char low;
+                if (Char.IsHighSurrogate(c) && pos < length && Char.IsLowSurrogate(low = s[pos]))
+                {
+                    pos += 1;
+#if NETCOREAPP3_0_OR_GREATER
+                    value = (uint)Rune.ToLowerInvariant(new Rune(c, low)).Value;
+                    if (!BitConverter.IsLittleEndian)
+                        value = value.RotateLeft(16);
+#else
+                            string lower = new String([c, low]).ToLowerInvariant();
+                            value = lower[0] | (uint)lower[1] << 16;
+#endif
+                }
+                else
+                {
+                    value = c.ToLowerOrdinal();
+                    if (pos < length && !Char.IsHighSurrogate(c = s[pos]))
+                    {
+                        pos += 1;
+                        value |= ((uint)c.ToLowerOrdinal() << 16);
+                    }
+                }
+
+                hash1 = (hash1.RotateOrShiftLeft(5) + hash1) ^ value;
+
+                if (pos < length)
+                {
+                    if (Char.IsHighSurrogate(c) && pos < length && Char.IsLowSurrogate(low = s[pos]))
+                    {
+                        pos += 1;
+#if NETCOREAPP3_0_OR_GREATER
+                        value = (uint)Rune.ToLowerInvariant(new Rune(c, low)).Value;
+                        if (!BitConverter.IsLittleEndian)
+                            value = value.RotateLeft(16);
+#else
+                                string lower = new String([c, low]).ToLowerInvariant();
+                                value = lower[0] | (uint)lower[1] << 16;
+#endif
+                    }
+                    else
+                    {
+                        value = c.ToLowerOrdinal();
+                        if (pos < length && !Char.IsHighSurrogate(c = s[pos]))
+                        {
+                            pos += 1;
+                            value |= ((uint)c.ToLowerOrdinal() << 16);
+                        }
+                    }
+
+                    hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ value;
+                }
+            }
+
+            // Applying the last non-surrogate char to make sure that the last char affects the low 16 bits.
+            // Unlike for the case-sensitive hash code, we always do this for the last char here, because we don't know how many characters Advance processed.
+            char last = s[pos - 1];
+            if (!Char.IsSurrogate(last))
+                hash2 ^= last.ToLowerOrdinal();
+
+            return (int)(hash1 + hash2 * factor);
+        }
+
+        [MethodImpl(MethodImpl.AggressiveInlining)]
+        private static int GetHashCodeOrdinalIgnoreCaseSlow_2_SingleChar(string s, int pos, int length, uint hash1, uint hash2, uint factor)
+        {
+            bool isOdd = true;
+            while (pos < length)
+            {
+                uint value;
+                char c = s[pos];
+                pos += 1;
+                char low;
+                if (Char.IsHighSurrogate(c) && pos < length && Char.IsLowSurrogate(low = s[pos]))
+                {
+                    pos += 1;
+#if NETCOREAPP3_0_OR_GREATER
+                    value = (uint)Rune.ToLowerInvariant(new Rune(c, low)).Value;
+                    if (!BitConverter.IsLittleEndian)
+                        value = value.RotateLeft(16);
+#else
+                            string lower = new String([c, low]).ToLowerInvariant();
+                            value = lower[0] | (uint)lower[1] << 16;
+#endif
+                }
+                else
+                {
+                    value = c.ToLowerOrdinal();
+                }
+
+                if (isOdd)
+                    hash1 = (hash1.RotateOrShiftLeft(5) + hash1) ^ value;
+                else
+                    hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ value;
+                isOdd = !isOdd;
+            }
+
+            // Applying the last non-surrogate char to make sure that the last char affects the low 16 bits.
+            // Unlike for the case-sensitive hash code, we always do this for the last char here, because we don't know how many characters Advance processed.
+            char last = s[pos - 1];
+            if (!Char.IsSurrogate(last))
+                hash2 ^= last.ToLowerOrdinal();
+            return (int)(hash1 + hash2 * factor);
+        }
+
+        [MethodImpl(MethodImpl.AggressiveInlining)]
+        private static int GetHashCodeOrdinalIgnoreCaseSlow_2b_SingleCharUnrolled(string s, int pos, int length, uint hash1, uint hash2, uint factor)
+        {
+            while (pos < length)
+            {
+                uint value;
+                char c = s[pos];
+                pos += 1;
+                char low;
+                if (Char.IsHighSurrogate(c) && pos < length && Char.IsLowSurrogate(low = s[pos]))
+                {
+                    pos += 1;
+#if NETCOREAPP3_0_OR_GREATER
+                    value = (uint)Rune.ToLowerInvariant(new Rune(c, low)).Value;
+                    if (!BitConverter.IsLittleEndian)
+                        value = value.RotateLeft(16);
+#else
+                            string lower = new String([c, low]).ToLowerInvariant();
+                            value = lower[0] | (uint)lower[1] << 16;
+#endif
+                }
+                else
+                    value = c.ToLowerOrdinal();
+
+                hash1 = (hash1.RotateOrShiftLeft(5) + hash1) ^ value;
+
+                if (pos < length)
+                {
+                    if (Char.IsHighSurrogate(c) && pos < length && Char.IsLowSurrogate(low = s[pos]))
+                    {
+                        pos += 1;
+#if NETCOREAPP3_0_OR_GREATER
+                        value = (uint)Rune.ToLowerInvariant(new Rune(c, low)).Value;
+                        if (!BitConverter.IsLittleEndian)
+                            value = value.RotateLeft(16);
+#else
+                                string lower = new String([c, low]).ToLowerInvariant();
+                                value = lower[0] | (uint)lower[1] << 16;
+#endif
+                    }
+                    else
+                        value = c.ToLowerOrdinal();
+
+                    hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ value;
+                }
+
+            }
+
+            // Applying the last non-surrogate char to make sure that the last char affects the low 16 bits.
+            // Unlike for the case-sensitive hash code, we always do this for the last char here, because we don't know how many characters Advance processed.
+            char last = s[pos - 1];
+            if (!Char.IsSurrogate(last))
+                hash2 ^= last.ToLowerOrdinal();
+            return (int)(hash1 + hash2 * factor);
+        }
+
+        [MethodImpl(MethodImpl.AggressiveInlining)]
+        private static int GetHashCodeOrdinalIgnoreCaseSlow_3_AdvancingPack(string s, int pos, int length, uint hash1, uint hash2, uint factor)
+        {
+            [MethodImpl(MethodImpl.AggressiveInlining)]
+            static uint Advance(string s, ref int pos)
+            {
+                Debug.Assert(pos < s.Length);
+                int shift = 0;
+                uint result = 0;
+                int len = s.Length;
+                do
+                {
+                    char c = s[pos];
+
+                    // single UTF16 code point or invalid char
+                    if (!Char.IsHighSurrogate(c))
+                    {
+                        c = c.ToLowerOrdinal();
+
+                        // advancing a single byte
+                        if ((c & 0xFF00) == 0)
+                        {
+                            result |= (uint)c << shift;
+                            shift += 8;
+                            pos += 1;
+                            continue;
+                        }
+
+                        // at least two bytes are required
+                        if (shift > 16)
+                            break;
+                        result |= (uint)c << shift;
+                        shift += 16;
+                        pos += 1;
+                        continue;
+                    }
+
+                    // looking for a surrogate pair
+                    if (pos + 1 < len)
+                    {
+                        char low = s[pos + 1];
+                        if (Char.IsLowSurrogate(low))
+                        {
+                            // we need the whole uint for a surrogate pair
+                            if (shift != 0)
+                                break;
+
+                            pos += 2;
+#if NETCOREAPP3_0_OR_GREATER
+                            if (BitConverter.IsLittleEndian)
+                                return (uint)Rune.ToLowerInvariant(new Rune(c, low)).Value;
+                            return ((uint)Rune.ToLowerInvariant(new Rune(c, low)).Value).RotateLeft(16);
+#else
+                            string lower = s.Substring(pos, 2).ToLowerInvariant();
+                            return lower[0] | (uint)lower[1] << 16;
+#endif
+                        }
+                    }
+
+
+                    // unpaired surrogate: at least two bytes are required
+                    if (shift > 16)
+                        break;
+                    result |= (uint)c << shift;
+                    shift += 16;
+                    pos += 1;
+                } while (pos < len && shift <= 24);
+                return result;
+            }
+
+            do
+            {
+                hash1 = (hash1.RotateOrShiftLeft(5) + hash1) ^ Advance(s, ref pos);
+                if (pos < length)
+                    hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ Advance(s, ref pos);
+            } while (pos < length);
+
+            // Applying the last non-surrogate char to make sure that the last char affects the low 16 bits.
+            // Unlike for the case-sensitive hash code, we always do this for the last char here, because we don't know how many characters Advance processed.
+            char last = s[pos - 1];
+            if (!Char.IsSurrogate(last))
+                hash2 ^= last.ToLowerOrdinal();
+            return (int)(hash1 + hash2 * factor);
+        }
+
+        [MethodImpl(MethodImpl.AggressiveInlining)]
+        private static int GetHashCodeOrdinalIgnoreCaseSlow_4_AdvancingSimple(string s, int pos, int length, uint hash1, uint hash2, uint factor)
+        {
+            [MethodImpl(MethodImpl.AggressiveInlining)]
+            static uint Advance(string s, ref int pos)
+            {
+                Debug.Assert(pos < s.Length);
+                uint result;
+                int length = s.Length;
+                char c = s[pos];
+                pos += 1;
+                char low;
+                if (Char.IsHighSurrogate(c) && pos < length && Char.IsLowSurrogate(low = s[pos]))
+                {
+                    pos += 1;
+#if NETCOREAPP3_0_OR_GREATER
+                    result = (uint)Rune.ToLowerInvariant(new Rune(c, low)).Value;
+                    if (!BitConverter.IsLittleEndian)
+                        result = result.RotateLeft(16);
+#else
+                    // TODO: only if IsUpper
+                    string lower = new String([c, low]).ToLowerInvariant();
+                    result = lower[0] | (uint)lower[1] << 16;
+#endif
+                }
+                else
+                {
+                    result = c.ToLowerOrdinal();
+                    if (pos < length && !Char.IsHighSurrogate(c = s[pos]))
+                    {
+                        pos += 1;
+                        result |= ((uint)c.ToLowerOrdinal() << 16);
+                    }
+                }
+
+                return result;
+            }
+
+            do
+            {
+                hash1 = (hash1.RotateOrShiftLeft(5) + hash1) ^ Advance(s, ref pos);
+                if (pos < length)
+                    hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ Advance(s, ref pos);
+            } while (pos < length);
+
+            // Applying the last non-surrogate char to make sure that the last char affects the low 16 bits.
+            // Unlike for the case-sensitive hash code, we always do this for the last char here, because we don't know how many characters Advance processed.
+            char last = s[pos - 1];
+            if (!Char.IsSurrogate(last))
+                hash2 ^= last.ToLowerOrdinal();
+            return (int)(hash1 + hash2 * factor);
+        }
+
 
         #endregion
 
@@ -319,6 +795,153 @@ namespace KGySoft.CoreLibraries.PerformanceTests.CoreLibraries
                 test.AddCase(() => systemNonRandomized.GetHashCode(s), "System.NonRandomizedStringEqualityComparer");
 
             test.DoTest().DumpResults(Console.Out);
+        }
+
+        //[TestCase("1")]
+        //[TestCase("2")]
+        //[TestCase("3")]
+        //[TestCase("A1")]
+        //[TestCase("A2")]
+        //[TestCase("A3")]
+        //[TestCase("Ab1")]
+        //[TestCase("Ab2")]
+        //[TestCase("Ab3")]
+        //[TestCase("Abc1")]
+        //[TestCase("Abc2")]
+        //[TestCase("Abc3")]
+        //[TestCase("Abc 1")]
+        //[TestCase("Abc 2")]
+        //[TestCase("Abc 3")]
+        //[TestCase("Some longer test text that exceeds 32 characters.")]
+        //[TestCase("Some longer test text that exceeds 32 characters!")]
+        //[TestCase("Some longer test text that exceeds 32 characters?")]
+        [TestCase("Some longer test text that exceeds 32 characters🙂")]
+        [TestCase("🙂Some longer test text that exceeds 32 characters")]
+        [TestCase("Árvíztűrő tükörfúrógép")]
+        [TestCase("Φοίνικες σὺν Κάδμῳ ἀπικόμενοι ἐσήγαγον διδασκάλια ἐς τοὺς Ἕλληνας καὶ δὴ καὶ γράμματα.")]
+        //[TestCase("𐐔")]
+        //[TestCase("𐐼")]
+        //[TestCase("𐐔 and 𐐼 are non-BMP letters with cases.")]
+        public void GetHashCodeOrdinalIgnoreCaseTest(string s)
+        {
+            Thread.Sleep(1);
+            const int seed1 = 13;
+            const int seed2 = 397;
+            const int factor = 1319691083;
+            //uint seed1 = (uint)HashHelper.GetNextPrime(ThreadSafeRandom.Instance.Next(3, HashHelper.MaxPrime + 1));
+            //uint seed2 = (uint)HashHelper.GetNextPrime(ThreadSafeRandom.Instance.Next(3, HashHelper.MaxPrime + 1));
+            //uint factor = ThreadSafeRandom.Instance.SampleUInt32() | 1;
+            Console.WriteLine();
+            Console.WriteLine($"Value: {s}");
+            Console.WriteLine($"Seed 1: {seed1}");
+            Console.WriteLine($"Seed 2: {seed2}");
+            Console.WriteLine($"Factor: {factor}");
+            int hash;
+            Console.WriteLine($"Old:        {hash = GetHashCodeOrdinalIgnoreCaseNonRandomized_0_Old(s):X8}");
+            //Assert.AreEqual(hash, GetHashCodeOrdinalIgnoreCaseNonRandomized_0_Old(s.ToLowerInvariant()));
+            //Assert.AreEqual(hash, GetHashCodeOrdinalIgnoreCaseNonRandomized_0_Old(s.ToUpperInvariant()));
+            Console.WriteLine($"Compatible:  {hash = GetHashCodeOrdinalIgnoreCase_1_Compatible(s, 0, s.Length, seed1, seed2, factor):X8}");
+            Assert.AreEqual(hash, GetHashCodeOrdinalIgnoreCase_1_Compatible(s.ToLowerInvariant(), 0, s.Length, seed1, seed2, factor));
+            Assert.AreEqual(hash, GetHashCodeOrdinalIgnoreCase_1_Compatible(s.ToUpperInvariant(), 0, s.Length, seed1, seed2, factor));
+            Console.WriteLine($"Compatible Opt:  {hash = GetHashCodeOrdinalIgnoreCase_2_CompatibleAsciiOpt(s, 0, s.Length, seed1, seed2, factor):X8}");
+            Assert.AreEqual(hash, GetHashCodeOrdinalIgnoreCase_2_CompatibleAsciiOpt(s.ToLowerInvariant(), 0, s.Length, seed1, seed2, factor));
+            Assert.AreEqual(hash, GetHashCodeOrdinalIgnoreCase_2_CompatibleAsciiOpt(s.ToUpperInvariant(), 0, s.Length, seed1, seed2, factor));
+            Console.WriteLine($"Slow 1:        {hash = GetHashCodeOrdinalIgnoreCaseSlow_1_Simple(s, 0, s.Length, seed1, seed2, factor):X8}");
+            Assert.AreEqual(hash, GetHashCodeOrdinalIgnoreCaseSlow_1_Simple(s.ToLowerInvariant(), 0, s.Length, seed1, seed2, factor));
+            Assert.AreEqual(hash, GetHashCodeOrdinalIgnoreCaseSlow_1_Simple(s.ToUpperInvariant(), 0, s.Length, seed1, seed2, factor));
+            Console.WriteLine($"Slow 1b:        {hash = GetHashCodeOrdinalIgnoreCaseSlow_1b_SimpleUnrolled(s, 0, s.Length, seed1, seed2, factor):X8}");
+            Assert.AreEqual(hash, GetHashCodeOrdinalIgnoreCaseSlow_1b_SimpleUnrolled(s.ToLowerInvariant(), 0, s.Length, seed1, seed2, factor));
+            Assert.AreEqual(hash, GetHashCodeOrdinalIgnoreCaseSlow_1b_SimpleUnrolled(s.ToUpperInvariant(), 0, s.Length, seed1, seed2, factor));
+            Console.WriteLine($"Slow 2:        {hash = GetHashCodeOrdinalIgnoreCaseSlow_2_SingleChar(s, 0, s.Length, seed1, seed2, factor):X8}");
+            Assert.AreEqual(hash, GetHashCodeOrdinalIgnoreCaseSlow_2_SingleChar(s.ToLowerInvariant(), 0, s.Length, seed1, seed2, factor));
+            Assert.AreEqual(hash, GetHashCodeOrdinalIgnoreCaseSlow_2_SingleChar(s.ToUpperInvariant(), 0, s.Length, seed1, seed2, factor));
+            Console.WriteLine($"Slow 2b:        {hash = GetHashCodeOrdinalIgnoreCaseSlow_2b_SingleCharUnrolled(s, 0, s.Length, seed1, seed2, factor):X8}");
+            Assert.AreEqual(hash, GetHashCodeOrdinalIgnoreCaseSlow_2b_SingleCharUnrolled(s.ToLowerInvariant(), 0, s.Length, seed1, seed2, factor));
+            Assert.AreEqual(hash, GetHashCodeOrdinalIgnoreCaseSlow_2b_SingleCharUnrolled(s.ToUpperInvariant(), 0, s.Length, seed1, seed2, factor));
+            Console.WriteLine($"Slow 3:        {hash = GetHashCodeOrdinalIgnoreCaseSlow_3_AdvancingPack(s, 0, s.Length, seed1, seed2, factor):X8}");
+            Assert.AreEqual(hash, GetHashCodeOrdinalIgnoreCaseSlow_3_AdvancingPack(s.ToLowerInvariant(), 0, s.Length, seed1, seed2, factor));
+            Assert.AreEqual(hash, GetHashCodeOrdinalIgnoreCaseSlow_3_AdvancingPack(s.ToUpperInvariant(), 0, s.Length, seed1, seed2, factor));
+            Console.WriteLine($"Slow 4:        {hash = GetHashCodeOrdinalIgnoreCaseSlow_4_AdvancingSimple(s, 0, s.Length, seed1, seed2, factor):X8}");
+            Assert.AreEqual(hash, GetHashCodeOrdinalIgnoreCaseSlow_4_AdvancingSimple(s.ToLowerInvariant(), 0, s.Length, seed1, seed2, factor));
+            Assert.AreEqual(hash, GetHashCodeOrdinalIgnoreCaseSlow_4_AdvancingSimple(s.ToUpperInvariant(), 0, s.Length, seed1, seed2, factor));
+            IEqualityComparer<string>? systemNonRandomized = Reflector.ResolveType("System.Collections.Generic.NonRandomizedStringEqualityComparer")
+                ?.InvokeMethod("GetStringComparer", StringComparer.OrdinalIgnoreCase) as IEqualityComparer<string>;
+
+            Console.WriteLine($"System NR:  {systemNonRandomized?.GetHashCode(s):X8}");
+
+            var test = new PerformanceTest<int>
+            {
+                TestName = $"{nameof(GetHashCodeOrdinalTest)}: {s}",
+                Iterations = 10_000_000,
+                Repeat = 3
+            }
+                //.AddCase(s.GetHashCode, "String.GetHashCode")
+#if NETCOREAPP
+                .AddCase(() => s.GetHashCode(StringComparison.OrdinalIgnoreCase), "String.GetHashCode(OrdinalIgnoreCase)")
+#else
+                .AddCase(() => StringComparer.OrdinalIgnoreCase.GetHashCode(s), "StringComparer.OrdinalIgnoreCase.GetHashCode")
+#endif
+                .AddCase(() => GetHashCodeOrdinalIgnoreCaseNonRandomized_0_Old(s), nameof(GetHashCodeOrdinalIgnoreCaseNonRandomized_0_Old))
+                .AddCase(() => GetHashCodeOrdinalIgnoreCase_1_Compatible(s, 0, s.Length, seed1, seed2, factor), nameof(GetHashCodeOrdinalIgnoreCase_1_Compatible))
+                .AddCase(() => GetHashCodeOrdinalIgnoreCase_2_CompatibleAsciiOpt(s, 0, s.Length, seed1, seed2, factor), nameof(GetHashCodeOrdinalIgnoreCase_2_CompatibleAsciiOpt))
+                .AddCase(() => GetHashCodeOrdinalIgnoreCaseSlow_1_Simple(s, 0, s.Length, seed1, seed2, factor), nameof(GetHashCodeOrdinalIgnoreCaseSlow_1_Simple))
+                //.AddCase(() => GetHashCodeOrdinalIgnoreCaseSlow_1b_SimpleUnrolled(s, 0, s.Length, seed1, seed2, factor), nameof(GetNonRandomizedHashCodeOrdinalIgnoreCaseSlow_1b_SimpleUnrolled))
+                //.AddCase(() => GetHashCodeOrdinalIgnoreCaseSlow_2_SingleChar(s, 0, s.Length, seed1, seed2, factor), nameof(GetNonRandomizedHashCodeOrdinalIgnoreCaseSlow_2_SingleChar))
+                //.AddCase(() => GetHashCodeOrdinalIgnoreCaseSlow_2b_SingleCharUnrolled(s, 0, s.Length, seed1, seed2, factor), nameof(GetNonRandomizedHashCodeOrdinalIgnoreCaseSlow_2b_SingleCharUnrolled))
+                //.AddCase(() => GetHashCodeOrdinalIgnoreCaseSlow_3_AdvancingPack(s, 0, s.Length, seed1, seed2, factor), nameof(GetNonRandomizedHashCodeOrdinalIgnoreCaseSlow_3_AdvancingPack))
+                .AddCase(() => GetHashCodeOrdinalIgnoreCaseSlow_4_AdvancingSimple(s, 0, s.Length, seed1, seed2, factor), nameof(GetHashCodeOrdinalIgnoreCaseSlow_4_AdvancingSimple))
+                ;
+
+            if (systemNonRandomized != null)
+                test.AddCase(() => systemNonRandomized.GetHashCode(s), "System.NonRandomizedStringEqualityComparer");
+
+            test.DoTest().DumpResults(Console.Out);
+
+
+            // ==[GetHashCodeOrdinalTest: Árvíztűrő tükörfúrógép (.NET Core 11.0.0) Results]================================================
+            // Iterations: 100 000 000
+            // Warming up: Yes
+            // Test cases: 7
+            // Repeats: 3
+            // Calling GC.Collect: Yes
+            // Forced CPU Affinity: No
+            // Cases are sorted by time (quickest first)
+            // --------------------------------------------------
+            // 1. String.GetHashCode: average time: 1 115,39 ms
+            //   #1       1 114,84 ms
+            //   #2       1 117,88 ms   <---- Worst
+            //   #3       1 113,44 ms   <---- Best
+            //   Worst-Best difference: 4,45 ms (0,40%)
+            // 2. String.GetHashCode(OrdinalIgnoreCase): average time: 4 601,10 ms (+3 485,71 ms / 412,51%)
+            //   #1       4 596,85 ms   <---- Best
+            //   #2       4 599,98 ms
+            //   #3       4 606,47 ms   <---- Worst
+            //   Worst-Best difference: 9,62 ms (0,21%)
+            // 3. System.NonRandomizedStringEqualityComparer: average time: 5 083,77 ms (+3 968,38 ms / 455,78%)
+            //   #1       5 051,33 ms   <---- Best
+            //   #2       5 096,18 ms
+            //   #3       5 103,78 ms   <---- Worst
+            //   Worst-Best difference: 52,44 ms (1,04%)
+            // 4. GetHashCodeOrdinalIgnoreCaseNonRandomized_0_Old: average time: 11 003,37 ms (+9 887,98 ms / 986,51%)
+            //   #1      11 015,22 ms   <---- Worst
+            //   #2      10 992,83 ms   <---- Best
+            //   #3      11 002,06 ms
+            //   Worst-Best difference: 22,39 ms (0,20%)
+            // 5. GetHashCodeOrdinalIgnoreCaseSlow: average time: 11 335,78 ms (+10 220,39 ms / 1 016,31%)
+            //   #1      11 272,78 ms   <---- Best
+            //   #2      11 385,10 ms   <---- Worst
+            //   #3      11 349,47 ms
+            //   Worst-Best difference: 112,32 ms (1,00%)
+            // 6. GetHashCodeOrdinalIgnoreCase_2_CompatibleAsciiOpt: average time: 11 422,03 ms (+10 306,64 ms / 1 024,04%)
+            //   #1      11 216,01 ms   <---- Best
+            //   #2      11 324,70 ms
+            //   #3      11 725,37 ms   <---- Worst
+            //   Worst-Best difference: 509,36 ms (4,54%)
+            // 7. GetHashCodeOrdinalIgnoreCase_1_Compatible: average time: 11 451,98 ms (+10 336,59 ms / 1 026,73%)
+            //   #1      11 444,31 ms   <---- Best
+            //   #2      11 457,97 ms   <---- Worst
+            //   #3      11 453,65 ms
+            //   Worst-Best difference: 13,67 ms (0,12%)
         }
 
         [TestCase("1")]

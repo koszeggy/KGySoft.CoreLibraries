@@ -25,6 +25,9 @@ using System.Runtime.CompilerServices;
 using System.Runtime.Serialization;
 #endif
 using System.Security;
+#if NETCOREAPP3_0_OR_GREATER
+using System.Text;
+#endif
 
 using KGySoft.Collections;
 
@@ -506,7 +509,7 @@ namespace KGySoft.CoreLibraries
         #region StringSegmentOrdinalIgnoreCaseNonRandomizedComparer
 
         [Serializable]
-        private sealed class StringSegmentOrdinalIgnoreCaseNonRandomizedComparer : StringSegmentOrdinalComparerBase
+        private sealed class StringSegmentOrdinalIgnoreCaseNonRandomizedComparer : StringSegmentOrdinalIgnoreCaseComparerBase
         {
             #region Fields
 
@@ -546,6 +549,13 @@ namespace KGySoft.CoreLibraries
         }
 
         #endregion
+
+        #endregion
+
+        #region Constants
+
+        private const uint asciiPairToLowerMask = 0x0020_0020u;
+        private const uint asciiCharToLowerMask = 0x0020u;
 
         #endregion
 
@@ -901,55 +911,59 @@ namespace KGySoft.CoreLibraries
             uint hash2 = seed2;
             int length = s.Length;
 
-            unsafe
+            // unlike for string, length check is needed, because in the fixed statement an empty span becomes a null pointer
+            if (s.Length > 0)
             {
-                fixed (char* ptrSpan = s)
+                unsafe
                 {
-                    byte* pos = (byte*)ptrSpan;
-                    char* end = (char*)pos + length - 4;
-                    while (pos <= end)
+                    fixed (char* ptrSpan = s)
                     {
-                        hash1 = (hash1.RotateOrShiftLeft(5) + hash1) ^ pos[0].ReadUnaligned<uint>();
-                        hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ pos[4].ReadUnaligned<uint>();
-                        pos += 8;
-                    }
-
-                    switch (length & 3)
-                    {
-                        case 3:
+                        byte* pos = (byte*)ptrSpan;
+                        char* end = (char*)pos + length - 4;
+                        while (pos <= end)
+                        {
                             hash1 = (hash1.RotateOrShiftLeft(5) + hash1) ^ pos[0].ReadUnaligned<uint>();
-                            if (BitConverter.IsLittleEndian)
-                                hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ *(char*)(pos + 4);
-                            else
-                            {
-                                uint last = *(char*)(pos + 4);
-                                hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ (last << 16);
-                                hash2 ^= last;
-                            }
+                            hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ pos[4].ReadUnaligned<uint>();
+                            pos += 8;
+                        }
 
-                            break;
+                        switch (length & 3)
+                        {
+                            case 3:
+                                hash1 = (hash1.RotateOrShiftLeft(5) + hash1) ^ pos[0].ReadUnaligned<uint>();
+                                if (BitConverter.IsLittleEndian)
+                                    hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ *(char*)(pos + 4);
+                                else
+                                {
+                                    uint last = *(char*)(pos + 4);
+                                    hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ (last << 16);
+                                    hash2 ^= last;
+                                }
 
-                        case 2:
-                            hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ pos[0].ReadUnaligned<uint>();
-                            if (BitConverter.IsLittleEndian)
-                                hash2 ^= *(char*)(pos + 2);
-                            break;
+                                break;
 
-                        case 1:
-                            if (BitConverter.IsLittleEndian)
-                                hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ *(char*)pos;
-                            else
-                            {
-                                uint last = *(char*)pos;
-                                hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ (last << 16);
-                                hash2 ^= last;
-                            }
+                            case 2:
+                                hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ pos[0].ReadUnaligned<uint>();
+                                if (BitConverter.IsLittleEndian)
+                                    hash2 ^= *(char*)(pos + 2);
+                                break;
 
-                            break;
+                            case 1:
+                                if (BitConverter.IsLittleEndian)
+                                    hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ *(char*)pos;
+                                else
+                                {
+                                    uint last = *(char*)pos;
+                                    hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ (last << 16);
+                                    hash2 ^= last;
+                                }
 
-                        case 0 when BitConverter.IsLittleEndian && length > 0:
-                            hash2 ^= *(char*)(pos - 2);
-                            break;
+                                break;
+
+                            case 0 when BitConverter.IsLittleEndian:
+                                hash2 ^= *(char*)(pos - 2);
+                                break;
+                        }
                     }
                 }
             }
@@ -1016,7 +1030,65 @@ namespace KGySoft.CoreLibraries
                 return GetHashCodeOrdinalIgnoreCasePartiallyTrusted(s, 0, s.Length, seed1, seed2, factor);
 #endif
 
-            throw new NotImplementedException();
+            uint hash1 = seed1;
+            uint hash2 = seed2;
+            int len = s.Length;
+            int rem = len;
+
+            unsafe
+            {
+                fixed (char* ptrString = s)
+                {
+                    // Exploiting that .NET strings are null terminated, so we may process also the null terminator.
+                    Debug.Assert(ptrString[s.Length] == '\0', "Strings expected to be null terminated");
+                    Debug.Assert(((int)ptrString & 3) == 0, "A managed string should start at 4 bytes boundary");
+
+                    // Processing 4 chars (2 dword items) in one iteration. If length is 4x + 3, we consume the null terminator, too.
+                    uint* posDword = (uint*)ptrString;
+                    while (rem > 2)
+                    {
+                        uint value1 = posDword[0];
+                        uint value2 = posDword[1];
+                        if (!IsAsciiPair(value1 | value2))
+                            goto NotAscii;
+
+                        rem -= 4;
+                        hash1 = (hash1.RotateOrShiftLeft(5) + hash1) ^ (value1 | asciiPairToLowerMask);
+                        hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ (value2 | asciiPairToLowerMask);
+                        posDword += 2;
+                    }
+
+                    // Last 1 or 2 chars. If length is 4x + 1, we consume the null terminator, too.
+                    if (rem > 0)
+                    {
+                        uint value = posDword[0];
+                        if (!IsAsciiPair(value))
+                            goto NotAscii;
+
+                        // NOTE: this applies the mask for the null terminator as well, which must be in sync with the non-optimized overload when 1 or 3 chars remain.
+                        hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ (value | asciiPairToLowerMask);
+                    }
+
+                    // Making sure the last char affects the low 16 bits of the hash. It improves the quality of the hash for bitwise and hashing.
+                    if (BitConverter.IsLittleEndian)
+                    {
+                        if ((len & 1) == 0 && len > 0)
+                            hash2 ^= ptrString[len - 1] | asciiCharToLowerMask;
+                    }
+                    else if ((len & 1) != 0 && len > 0)
+                        hash2 ^= ptrString[len - 1] | asciiCharToLowerMask;
+
+                    return (int)(hash1 + hash2 * factor);
+
+                NotAscii:
+#if NETCOREAPP3_0_OR_GREATER
+                    // Using the pointer overload only in .NET Core 3+ where using Rune allows preventing a string allocation for each surrogate pairs.
+                    return GetHashCodeOrdinalIgnoreCaseNotAscii((char*)posDword, rem, hash1, hash2, factor);
+#else
+                    return GetHashCodeOrdinalIgnoreCaseNotAscii(s, len - rem, rem, hash1, hash2, factor);
+#endif
+                }
+            }
         }
 
         [SecuritySafeCritical]
@@ -1028,7 +1100,96 @@ namespace KGySoft.CoreLibraries
                 return GetHashCodeOrdinalIgnoreCasePartiallyTrusted(s, offset, length, seed1, seed2, factor);
 #endif
 
-            throw new NotImplementedException();
+            uint hash1 = seed1;
+            uint hash2 = seed2;
+
+            unsafe
+            {
+                fixed (char* ptrString = s)
+                {
+                    // This is a slower version of the full-string processing algorithm. Here we must not go beyond the specified section.
+                    byte* pos = (byte*)(ptrString + offset);
+                    char* end = (char*)pos + length - 4;
+                    while (pos <= end)
+                    {
+                        uint value1 = pos[0].ReadUnaligned<uint>();
+                        uint value2 = pos[4].ReadUnaligned<uint>();
+                        if (!IsAsciiPair(value1 | value2))
+                            goto NotAscii;
+
+                        hash1 = (hash1.RotateOrShiftLeft(5) + hash1) ^ (value1 | asciiPairToLowerMask);
+                        hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ (value2 | asciiPairToLowerMask);
+                        pos += 8;
+                    }
+
+
+                    // The last 1-3 chars. Though little and big endian architectures produce a different result
+                    // for the same seeds and factor, we need to be compatible with the optimized version when the null terminator is also processed.
+                    // Also, making sure that the last character makes a difference on the low 16 bits just like in the optimized version.
+                    switch (length & 3)
+                    {
+                        case 3:
+                            uint pair = pos[0].ReadUnaligned<uint>();
+                            uint last = *(char*)(pos + 4);
+                            if (!IsAsciiPair(pair | last))
+                                goto NotAscii;
+
+                            hash1 = (hash1.RotateOrShiftLeft(5) + hash1) ^ (pair | asciiPairToLowerMask);
+
+                            // applying asciiPairToLowerMask instead of asciiCharToLowerMask to be compatible with the optimized overload that processes the null terminator
+                            if (BitConverter.IsLittleEndian)
+                                hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ (last | asciiPairToLowerMask);
+                            else
+                            {
+                                hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ ((last << 16) | asciiPairToLowerMask);
+                                hash2 ^= last | asciiCharToLowerMask;
+                            }
+
+                            break;
+
+                        case 2:
+                            pair = pos[0].ReadUnaligned<uint>();
+                            if (!IsAsciiPair(pair))
+                                goto NotAscii;
+
+                            pair |= asciiPairToLowerMask;
+                            hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ pair;
+                            if (BitConverter.IsLittleEndian)
+                                hash2 ^= pair >> 16;
+                            break;
+
+                        case 1:
+                            last = *(char*)pos;
+                            if (!IsAsciiPair(last))
+                                goto NotAscii;
+
+                            // applying asciiPairToLowerMask instead of asciiCharToLowerMask to be compatible with the optimized overload that processes the null terminator
+                            if (BitConverter.IsLittleEndian)
+                                hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ (last | asciiPairToLowerMask);
+                            else
+                            {
+                                hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ ((last << 16) | asciiPairToLowerMask);
+                                hash2 ^= last | asciiCharToLowerMask;
+                            }
+
+                            break;
+
+                        case 0 when BitConverter.IsLittleEndian && length > 0:
+                            hash2 ^= *(char*)(pos - 2) | asciiCharToLowerMask;
+                            break;
+                    }
+
+                    return (int)(hash1 + hash2 * factor);
+
+                NotAscii:
+#if NETCOREAPP3_0_OR_GREATER
+                    // Using the pointer overload only in .NET Core 3+ where using Rune allows preventing a string allocation for each surrogate pairs.
+                    return GetHashCodeOrdinalIgnoreCaseNotAscii((char*)pos, (int)(end + 4 - (char*)pos), hash1, hash2, factor);
+#else
+                    return GetHashCodeOrdinalIgnoreCaseNotAscii(s, (int)((char*)pos - ptrString), (int)(end + 4 - (char*)pos), hash1, hash2, factor);
+#endif
+                }
+            }
         }
 
 #if NETCOREAPP2_1_OR_GREATER || NETSTANDARD2_1_OR_GREATER
@@ -1036,7 +1197,93 @@ namespace KGySoft.CoreLibraries
         [MethodImpl(MethodImpl.AggressiveInlining)]
         private static int GetHashCodeOrdinalIgnoreCase(ReadOnlySpan<char> s, uint seed1, uint seed2, uint factor)
         {
-            throw new NotImplementedException();
+            uint hash1 = seed1;
+            uint hash2 = seed2;
+            if (s.Length == 0)
+                return (int)(hash1 + hash2 * factor);
+
+            unsafe
+            {
+                fixed (char* ptrString = s)
+                {
+                    // This is a slower version of the full-string processing algorithm. Here we must not go beyond the specified section.
+                    byte* pos = (byte*)ptrString;
+                    char* end = (char*)pos + s.Length - 4;
+                    while (pos <= end)
+                    {
+                        uint value1 = pos[0].ReadUnaligned<uint>();
+                        uint value2 = pos[4].ReadUnaligned<uint>();
+                        if (!IsAsciiPair(value1 | value2))
+                            goto NotAscii;
+
+                        hash1 = (hash1.RotateOrShiftLeft(5) + hash1) ^ (value1 | asciiPairToLowerMask);
+                        hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ (value2 | asciiPairToLowerMask);
+                        pos += 8;
+                    }
+
+
+                    // The last 1-3 chars. Though little and big endian architectures produce a different result
+                    // for the same seeds and factor, we need to be compatible with the optimized string version when the null terminator is also processed.
+                    // Also, making sure that the last character makes a difference on the low 16 bits just like in the optimized version.
+                    switch (s.Length & 3)
+                    {
+                        case 3:
+                            uint pair = pos[0].ReadUnaligned<uint>();
+                            uint last = *(char*)(pos + 4);
+                            if (!IsAsciiPair(pair | last))
+                                goto NotAscii;
+
+                            hash1 = (hash1.RotateOrShiftLeft(5) + hash1) ^ (pair | asciiPairToLowerMask);
+
+                            // applying asciiPairToLowerMask instead of asciiCharToLowerMask to be compatible with the optimized overload that processes the null terminator
+                            if (BitConverter.IsLittleEndian)
+                                hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ (last | asciiPairToLowerMask);
+                            else
+                            {
+                                hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ ((last << 16) | asciiPairToLowerMask);
+                                hash2 ^= last | asciiCharToLowerMask;
+                            }
+
+                            break;
+
+                        case 2:
+                            pair = pos[0].ReadUnaligned<uint>();
+                            if (!IsAsciiPair(pair))
+                                goto NotAscii;
+
+                            pair |= asciiPairToLowerMask;
+                            hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ pair;
+                            if (BitConverter.IsLittleEndian)
+                                hash2 ^= pair >> 16;
+                            break;
+
+                        case 1:
+                            last = *(char*)pos;
+                            if (!IsAsciiPair(last))
+                                goto NotAscii;
+
+                            // applying asciiPairToLowerMask instead of asciiCharToLowerMask to be compatible with the optimized overload that processes the null terminator
+                            if (BitConverter.IsLittleEndian)
+                                hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ (last | asciiPairToLowerMask);
+                            else
+                            {
+                                hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ ((last << 16) | asciiPairToLowerMask);
+                                hash2 ^= last | asciiCharToLowerMask;
+                            }
+
+                            break;
+
+                        case 0 when BitConverter.IsLittleEndian:
+                            hash2 ^= *(char*)(pos - 2) | asciiCharToLowerMask;
+                            break;
+                    }
+
+                    return (int)(hash1 + hash2 * factor);
+
+                NotAscii:
+                    return GetHashCodeOrdinalIgnoreCaseNotAscii((char*)pos, (int)(end + 4 - (char*)pos), hash1, hash2, factor);
+                }
+            }
         }
 #endif
 
@@ -1044,9 +1291,169 @@ namespace KGySoft.CoreLibraries
         [MethodImpl(MethodImpl.AggressiveInlining)]
         private static int GetHashCodeOrdinalIgnoreCasePartiallyTrusted(string s, int offset, int length, uint seed1, uint seed2, uint factor)
         {
-            throw new NotImplementedException();
+            uint hash1 = seed1;
+            uint hash2 = seed2;
+
+            // The fallback implementation without using pointers. It always produces the same result as the pointer-using version on little-endian architectures.
+            int pos = offset;
+            int end = pos + length - 4;
+            while (pos <= end)
+            {
+                uint pair1 = s[pos] | ((uint)s[pos + 1] << 16);
+                uint pair2 = s[pos + 2] | ((uint)s[pos + 3] << 16);
+                if (!IsAsciiPair(pair1 | pair2))
+                    goto NotAscii;
+                hash1 = (hash1.RotateOrShiftLeft(5) + hash1) ^ (pair1 | asciiPairToLowerMask);
+                hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ (pair2 | asciiPairToLowerMask);
+                pos += 4;
+            }
+
+            // The last 1-3 chars. Note that unlike in the pointer overload, we are allowed to apply asciiCharToLowerMask instead of asciiPairToLowerMask for the last char,
+            // because in a partially trusted domain the null terminator-consuming optimized overload is never used.
+            switch (length & 3)
+            {
+                case 3:
+                    uint pair = s[pos] | ((uint)s[pos + 1] << 16);
+                    uint last = s[pos + 2];
+                    if (!IsAsciiPair(pair | last))
+                        goto NotAscii;
+                    hash1 = (hash1.RotateOrShiftLeft(5) + hash1) ^ (pair | asciiPairToLowerMask);
+                    hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ (last | asciiCharToLowerMask);
+                    break;
+
+                case 2:
+                    pair = s[pos] | ((uint)s[pos + 1] << 16);
+                    if (!IsAsciiPair(pair))
+                        goto NotAscii;
+                    pair |= asciiPairToLowerMask;
+                    hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ pair;
+                    hash2 ^= pair >> 16;
+                    break;
+
+                case 1:
+                    last = s[pos];
+                    if (!IsAsciiPair(last))
+                        goto NotAscii;
+                    hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ (last | asciiCharToLowerMask);
+                    break;
+
+                case 0 when length > 0:
+                    hash2 ^= s[pos - 1] | asciiCharToLowerMask;
+                    break;
+            }
+
+            return (int)(hash1 + hash2 * factor);
+
+        NotAscii:
+            return GetHashCodeOrdinalIgnoreCaseNotAscii(s, pos, end + 4 - pos, hash1, hash2, factor);
         }
 #endif
+
+#if NETCOREAPP2_1_OR_GREATER || NETSTANDARD2_1_OR_GREATER
+        private static unsafe int GetHashCodeOrdinalIgnoreCaseNotAscii(char* s, int length, uint hash1, uint hash2, uint factor)
+        {
+            Debug.Assert(length > 0);
+            bool isOdd = true;
+            char* end = s + length;
+            while (s < end)
+            {
+                uint value;
+                if (Char.IsHighSurrogate(s[0]) && s + 1 < end && Char.IsLowSurrogate(s[1]))
+                {
+#if NETCOREAPP3_0_OR_GREATER
+                    value = (uint)Rune.ToLowerInvariant(new Rune(s[0], s[1])).Value;
+#else
+                    // .NET Core/Standard 2.1 issue: as there is no Char.IsUpper(char, char), allocating a string for all surrogate pairs
+                    string lower = new String(s, 0, 2).ToLowerInvariant();
+                    value = lower[0] | (uint)lower[1] << 16;
+#endif
+                    s += 2;
+                    //if (!BitConverter.IsLittleEndian) // TODO: non-randomized only?
+                    //    value = value.RotateLeft(16);
+                }
+                else
+                {
+                    value = s[0].ToLowerOrdinal();
+                    if (s + 1 < end && !Char.IsHighSurrogate(s[1]))
+                    {
+                        value |= (uint)s[1].ToLowerOrdinal() << 16;
+                        s += 2;
+                    }
+                    else
+                        s += 1;
+                }
+
+                if (isOdd)
+                    hash1 = (hash1.RotateOrShiftLeft(5) + hash1) ^ value;
+                else
+                    hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ value;
+                isOdd = !isOdd;
+            }
+
+            // Applying the last non-surrogate char to make sure that the last char affects the low 16 bits.
+            // Unlike for the case-sensitive hash code, we always do this for the last char here, because we don't know how many characters Advance processed.
+            char last = end[-1];
+            if (!Char.IsSurrogate(last))
+                hash2 ^= last.ToLowerOrdinal();
+            return (int)(hash1 + hash2 * factor);
+        }
+#endif
+
+        [MethodImpl(MethodImpl.AggressiveInlining)]
+        private static int GetHashCodeOrdinalIgnoreCaseNotAscii(string s, int pos, int length, uint hash1, uint hash2, uint factor)
+        {
+            Debug.Assert(length > 0);
+            bool isOdd = true;
+            int end = pos + length;
+            while (pos < end)
+            {
+                uint value;
+                char c = s[pos];
+                pos += 1;
+                char low;
+                if (Char.IsHighSurrogate(c) && pos < end && Char.IsLowSurrogate(low = s[pos]))
+                {
+                    pos += 1;
+#if NETCOREAPP3_0_OR_GREATER
+                    value = (uint)Rune.ToLowerInvariant(new Rune(c, low)).Value;
+                    //if (!BitConverter.IsLittleEndian) // TODO: non-randomized only?
+                    //    value = value.RotateLeft(16);
+#else
+                    if (Char.IsUpper(s, pos - 2))
+                    {
+                        string lower = new String([c, low]).ToLowerInvariant();
+                        value = lower[0] | (uint)lower[1] << 16;
+                    }
+                    else
+                        value = c | (uint)low << 16;
+#endif
+                }
+                else
+                {
+                    value = c.ToLowerOrdinal();
+                    if (pos < end && !Char.IsHighSurrogate(c = s[pos]))
+                    {
+                        pos += 1;
+                        value |= (uint)c.ToLowerOrdinal() << 16;
+                    }
+                }
+
+                if (isOdd)
+                    hash1 = (hash1.RotateOrShiftLeft(5) + hash1) ^ value;
+                else
+                    hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ value;
+                isOdd = !isOdd;
+            }
+
+            // Applying the last non-surrogate char to make sure that the last char affects the low 16 bits.
+            // Unlike for the case-sensitive hash code, we always do this for the last char here, because we don't know how many characters Advance processed.
+            char last = s[pos - 1];
+            if (!Char.IsSurrogate(last))
+                hash2 ^= last.ToLowerOrdinal();
+            return (int)(hash1 + hash2 * factor);
+        }
+
+        private static bool IsAsciiPair(uint value) => (value & ~0x007F_007Fu) == 0;
 
         #endregion
 
@@ -1390,7 +1797,7 @@ namespace KGySoft.CoreLibraries
         #region Object
 
         /// <summary>
-        /// When overridden in a derived class, indicates whether two objects are equal.
+        /// Indicates whether two objects are equal.
         /// </summary>
         /// <param name="x">An object to compare to <paramref name="y"/>.</param>
         /// <param name="y">An object to compare to <paramref name="x"/>.</param>
@@ -1425,7 +1832,7 @@ namespace KGySoft.CoreLibraries
         }
 
         /// <summary>
-        /// When overridden in a derived class, gets the hash code for the specified object.
+        /// Gets the hash code for the specified object.
         /// </summary>
         /// <param name="obj">An object.</param>
         /// <returns>
@@ -1446,7 +1853,7 @@ namespace KGySoft.CoreLibraries
         }
 
         /// <summary>
-        /// When overridden in a derived class, compares two objects and returns an indication of their relative sort order.
+        /// Compares two objects and returns an indication of their relative sort order.
         /// </summary>
         /// <param name="x">An object to compare to <paramref name="y"/>.</param>
         /// <param name="y">An object to compare to <paramref name="x"/>.</param>

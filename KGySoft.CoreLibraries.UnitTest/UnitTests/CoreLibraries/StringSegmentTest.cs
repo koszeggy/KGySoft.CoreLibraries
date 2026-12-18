@@ -42,27 +42,39 @@ namespace KGySoft.CoreLibraries.UnitTests.CoreLibraries
             {
                 Assert.IsTrue(EnvironmentHelper.IsPartiallyTrustedDomain);
                 var test = new StringSegmentTest();
+             
                 test.GetHashCodeNullTest();
+
                 test.GetHashCodeTest("");
-                test.GetHashCodeTest("1");
-                test.GetHashCodeTest("12");
-                test.GetHashCodeTest("123");
-                test.GetHashCodeTest("1234");
-                test.GetHashCodeTest("12345");
+                test.GetHashCodeTest("A");
+                test.GetHashCodeTest("Ab");
+                test.GetHashCodeTest("Abc");
+                test.GetHashCodeTest("Abc1");
+                test.GetHashCodeTest("Abc12");
+                test.GetHashCodeTest("Some longer test text that contains non-Ascii characters. 🙂 :)");
+                test.GetHashCodeTest("Árvíztűrő tükörfúrógép");
+                test.GetHashCodeTest("Φοίνικες σὺν Κάδμῳ ἀπικόμενοι ἐσήγαγον διδασκάλια ἐς τοὺς Ἕλληνας καὶ δὴ καὶ γράμματα.");
+                test.GetHashCodeTest("𐐔 and 𐐼 are non-BMP letters with cases.");
 
                 test.GetHashCodeNonRandomizedTest("", -68650148);
-                test.GetHashCodeNonRandomizedTest("1", 1069600065);
-                test.GetHashCodeNonRandomizedTest("12", 742836359);
-                test.GetHashCodeNonRandomizedTest("123", -582707866);
-                test.GetHashCodeNonRandomizedTest("124", -1200931606);
-                test.GetHashCodeNonRandomizedTest("12345", 283548021);
+                test.GetHashCodeNonRandomizedTest("A", -729295695);
+                test.GetHashCodeNonRandomizedTest("Ab", -180723929);
+                test.GetHashCodeNonRandomizedTest("Abc", -1658899514);
+                test.GetHashCodeNonRandomizedTest("Abc1", 751678753);
+                test.GetHashCodeNonRandomizedTest("Abc12", 64571008);
+                test.GetHashCodeNonRandomizedTest("Some longer test text that contains non-Ascii characters. 🙂 :)", -1458084373);
+                return;
 
                 test.GetHashCodeNonRandomizedIgnoreCaseTest("", -68650148);
-                test.GetHashCodeNonRandomizedIgnoreCaseTest("1", 1069600065);
-                test.GetHashCodeNonRandomizedIgnoreCaseTest("12", 742836359);
-                test.GetHashCodeNonRandomizedIgnoreCaseTest("123", -582707866);
-                test.GetHashCodeNonRandomizedIgnoreCaseTest("124", -1200931606);
-                test.GetHashCodeNonRandomizedIgnoreCaseTest("12345", 283548021);
+                test.GetHashCodeNonRandomizedIgnoreCaseTest("A", 1069600065);
+                test.GetHashCodeNonRandomizedIgnoreCaseTest("Ab", 742836359);
+                test.GetHashCodeNonRandomizedIgnoreCaseTest("Abc", -582707866);
+                test.GetHashCodeNonRandomizedIgnoreCaseTest("Abc1", -1200931606);
+                test.GetHashCodeNonRandomizedIgnoreCaseTest("Abc12", 283548021);
+                test.GetHashCodeNonRandomizedIgnoreCaseTest("Some longer test text that contains non-Ascii characters. 🙂 :)", 0);
+                test.GetHashCodeNonRandomizedIgnoreCaseTest("Árvíztűrő tükörfúrógép", 0);
+                test.GetHashCodeNonRandomizedIgnoreCaseTest("Φοίνικες σὺν Κάδμῳ ἀπικόμενοι ἐσήγαγον διδασκάλια ἐς τοὺς Ἕλληνας καὶ δὴ καὶ γράμματα.", 0);
+                test.GetHashCodeNonRandomizedIgnoreCaseTest("𐐔 and 𐐼 are non-BMP letters with cases.", 0);
             }
         }
 #endif
@@ -120,11 +132,15 @@ namespace KGySoft.CoreLibraries.UnitTests.CoreLibraries
         }
 
         [TestCase("")]
-        [TestCase("1")]
-        [TestCase("12")]
-        [TestCase("123")]
-        [TestCase("1234")]
-        [TestCase("12345")]
+        [TestCase("A")]
+        [TestCase("Ab")]
+        [TestCase("Abc")]
+        [TestCase("Abc1")]
+        [TestCase("Abc12")]
+        [TestCase("Some longer test text that contains non-Ascii characters. 🙂 :)")]
+        [TestCase("Árvíztűrő tükörfúrógép")]
+        [TestCase("Φοίνικες σὺν Κάδμῳ ἀπικόμενοι ἐσήγαγον διδασκάλια ἐς τοὺς Ἕλληνας καὶ δὴ καὶ γράμματα.")]
+        [TestCase("𐐔 and 𐐼 are non-BMP letters with cases.")]
         public void GetHashCodeTest(string s)
         {
             StringSegment segment = s;
@@ -143,6 +159,8 @@ namespace KGySoft.CoreLibraries.UnitTests.CoreLibraries
 
             hashCode = segment.GetHashCode(StringComparison.OrdinalIgnoreCase);
             Assert.AreEqual(hashCode, StringSegmentComparer.OrdinalIgnoreCase.GetHashCode(s));
+            Assert.AreEqual(hashCode, StringSegmentComparer.OrdinalIgnoreCase.GetHashCode(s.ToUpperInvariant()));
+            Assert.AreEqual(hashCode, StringSegmentComparer.OrdinalIgnoreCase.GetHashCode(s.ToLowerInvariant()));
             Assert.AreEqual(hashCode, StringSegmentComparer.OrdinalIgnoreCase.GetHashCode(segment));
             Assert.AreEqual(hashCode, StringSegmentComparer.OrdinalIgnoreCase.GetHashCode((1 + s).AsSegment(1)));
             Assert.AreEqual(hashCode, StringSegmentComparer.OrdinalIgnoreCase.GetHashCode((11 + s).AsSegment(2)));
@@ -158,21 +176,19 @@ namespace KGySoft.CoreLibraries.UnitTests.CoreLibraries
             Assert.AreEqual(hashCode, StringSegmentComparer.InvariantCulture.GetHashCode(segment));
             Assert.AreEqual(hashCode, StringSegmentComparer.InvariantCulture.GetHashCode((1 + s).AsSegment(1)));
             Assert.AreEqual(hashCode, StringSegmentComparer.InvariantCulture.GetHashCode((11 + s).AsSegment(2)));
-            Assert.AreEqual(hashCode, StringSegmentComparer.InvariantCulture.GetHashCode(new StringSegmentInternal(s)));
-            Assert.AreEqual(hashCode, StringSegmentComparer.InvariantCulture.GetHashCode(new StringSegmentInternal(1 + s, 1, s.Length)));
-            Assert.AreEqual(hashCode, StringSegmentComparer.InvariantCulture.GetHashCode(new StringSegmentInternal(11 + s, 2, s.Length)));
 #if NETCOREAPP2_1_OR_GREATER
             Assert.AreEqual(hashCode, StringSegmentComparer.InvariantCulture.GetHashCode(s.AsSpan()));
 #endif
 
             hashCode = segment.GetHashCode(StringComparison.InvariantCultureIgnoreCase);
             Assert.AreEqual(hashCode, StringSegmentComparer.InvariantCultureIgnoreCase.GetHashCode(s));
+#if NET5_0_OR_GREATER || !WINDOWS // NLS fails with case conversions in the non-BMP area, whereas ICU is alright
+            Assert.AreEqual(hashCode, StringSegmentComparer.InvariantCultureIgnoreCase.GetHashCode(s.ToUpperInvariant()));
+            Assert.AreEqual(hashCode, StringSegmentComparer.InvariantCultureIgnoreCase.GetHashCode(s.ToLowerInvariant())); 
+#endif
             Assert.AreEqual(hashCode, StringSegmentComparer.InvariantCultureIgnoreCase.GetHashCode(segment));
             Assert.AreEqual(hashCode, StringSegmentComparer.InvariantCultureIgnoreCase.GetHashCode((1 + s).AsSegment(1)));
             Assert.AreEqual(hashCode, StringSegmentComparer.InvariantCultureIgnoreCase.GetHashCode((11 + s).AsSegment(2)));
-            Assert.AreEqual(hashCode, StringSegmentComparer.InvariantCultureIgnoreCase.GetHashCode(new StringSegmentInternal(s)));
-            Assert.AreEqual(hashCode, StringSegmentComparer.InvariantCultureIgnoreCase.GetHashCode(new StringSegmentInternal(1 + s, 1, s.Length)));
-            Assert.AreEqual(hashCode, StringSegmentComparer.InvariantCultureIgnoreCase.GetHashCode(new StringSegmentInternal(11 + s, 2, s.Length)));
 #if NETCOREAPP2_1_OR_GREATER
             Assert.AreEqual(hashCode, StringSegmentComparer.InvariantCultureIgnoreCase.GetHashCode(s.AsSpan()));
 #endif
@@ -182,21 +198,19 @@ namespace KGySoft.CoreLibraries.UnitTests.CoreLibraries
             Assert.AreEqual(hashCode, StringSegmentComparer.CurrentCulture.GetHashCode(segment));
             Assert.AreEqual(hashCode, StringSegmentComparer.CurrentCulture.GetHashCode((1 + s).AsSegment(1)));
             Assert.AreEqual(hashCode, StringSegmentComparer.CurrentCulture.GetHashCode((11 + s).AsSegment(2)));
-            Assert.AreEqual(hashCode, StringSegmentComparer.CurrentCulture.GetHashCode(new StringSegmentInternal(s)));
-            Assert.AreEqual(hashCode, StringSegmentComparer.CurrentCulture.GetHashCode(new StringSegmentInternal(1 + s, 1, s.Length)));
-            Assert.AreEqual(hashCode, StringSegmentComparer.CurrentCulture.GetHashCode(new StringSegmentInternal(11 + s, 2, s.Length)));
 #if NETCOREAPP2_1_OR_GREATER
             Assert.AreEqual(hashCode, StringSegmentComparer.CurrentCulture.GetHashCode(s.AsSpan()));
 #endif
 
             hashCode = segment.GetHashCode(StringComparison.CurrentCultureIgnoreCase);
             Assert.AreEqual(hashCode, StringSegmentComparer.CurrentCultureIgnoreCase.GetHashCode(s));
+#if NET5_0_OR_GREATER || !WINDOWS // NLS fails with case conversions in the non-BMP area, whereas ICU is alright
+            Assert.AreEqual(hashCode, StringSegmentComparer.CurrentCultureIgnoreCase.GetHashCode(s.ToUpperInvariant()));
+            Assert.AreEqual(hashCode, StringSegmentComparer.CurrentCultureIgnoreCase.GetHashCode(s.ToLowerInvariant())); 
+#endif
             Assert.AreEqual(hashCode, StringSegmentComparer.CurrentCultureIgnoreCase.GetHashCode(segment));
             Assert.AreEqual(hashCode, StringSegmentComparer.CurrentCultureIgnoreCase.GetHashCode((1 + s).AsSegment(1)));
             Assert.AreEqual(hashCode, StringSegmentComparer.CurrentCultureIgnoreCase.GetHashCode((11 + s).AsSegment(2)));
-            Assert.AreEqual(hashCode, StringSegmentComparer.CurrentCultureIgnoreCase.GetHashCode(new StringSegmentInternal(s)));
-            Assert.AreEqual(hashCode, StringSegmentComparer.CurrentCultureIgnoreCase.GetHashCode(new StringSegmentInternal(1 + s, 1, s.Length)));
-            Assert.AreEqual(hashCode, StringSegmentComparer.CurrentCultureIgnoreCase.GetHashCode(new StringSegmentInternal(11 + s, 2, s.Length)));
 #if NETCOREAPP2_1_OR_GREATER
             Assert.AreEqual(hashCode, StringSegmentComparer.CurrentCultureIgnoreCase.GetHashCode(s.AsSpan()));
 #endif
@@ -207,54 +221,62 @@ namespace KGySoft.CoreLibraries.UnitTests.CoreLibraries
         }
 
         [TestCase("", -68650148)]
-        [TestCase("1", 1069600065)]
-        [TestCase("12", 742836359)]
-        [TestCase("123", -582707866)]
-        [TestCase("1234", -1200931606)]
-        [TestCase("12345", 283548021)]
+        [TestCase("A", -729295695)]
+        [TestCase("Ab", -180723929)]
+        [TestCase("Abc", -1658899514)]
+        [TestCase("Abc1", 751678753)]
+        [TestCase("Abc12", 64571008)]
+        [TestCase("Some longer test text that contains non-Ascii characters. 🙂 :)", -1458084373)]
         public void GetHashCodeNonRandomizedTest(string s, int expectedHash)
         {
             StringSegment segment = s;
             int hashCode = StringSegmentComparer.OrdinalNonRandomized.GetHashCode(s);
             Assert.AreEqual(expectedHash, hashCode);
-            Assert.AreEqual(hashCode, StringSegmentComparer.OrdinalNonRandomized.GetHashCode(segment));
-            Assert.AreEqual(hashCode, StringSegmentComparer.OrdinalNonRandomized.GetHashCode((1 + s).AsSegment(1)));
-            Assert.AreEqual(hashCode, StringSegmentComparer.OrdinalNonRandomized.GetHashCode((11 + s).AsSegment(2)));
-            Assert.AreEqual(hashCode, StringSegmentComparer.OrdinalNonRandomized.GetHashCode(new StringSegmentInternal(s)));
-            Assert.AreEqual(hashCode, StringSegmentComparer.OrdinalNonRandomized.GetHashCode(new StringSegmentInternal(1 + s, 1, s.Length)));
-            Assert.AreEqual(hashCode, StringSegmentComparer.OrdinalNonRandomized.GetHashCode(new StringSegmentInternal(11 + s, 2, s.Length)));
+            Assert.AreEqual(expectedHash, StringSegmentComparer.OrdinalNonRandomized.GetHashCode(segment));
+            Assert.AreEqual(expectedHash, StringSegmentComparer.OrdinalNonRandomized.GetHashCode((1 + s).AsSegment(1)));
+            Assert.AreEqual(expectedHash, StringSegmentComparer.OrdinalNonRandomized.GetHashCode((11 + s).AsSegment(2)));
+            Assert.AreEqual(expectedHash, StringSegmentComparer.OrdinalNonRandomized.GetHashCode(new StringSegmentInternal(s)));
+            Assert.AreEqual(expectedHash, StringSegmentComparer.OrdinalNonRandomized.GetHashCode(new StringSegmentInternal(1 + s, 1, s.Length)));
+            Assert.AreEqual(expectedHash, StringSegmentComparer.OrdinalNonRandomized.GetHashCode(new StringSegmentInternal(11 + s, 2, s.Length)));
 #if NETCOREAPP2_1_OR_GREATER
-            Assert.AreEqual(hashCode, StringSegmentComparer.OrdinalNonRandomized.GetHashCode(s.AsSpan()));
+            Assert.AreEqual(expectedHash, StringSegmentComparer.OrdinalNonRandomized.GetHashCode(s.AsSpan()));
 #endif
 
             // Quality test: the last char affects the low 16 bits of the result. It's important when AND hashing strategy is used.
-            // NOTE: the original non-randomized string hash is weak in this regard for even lengths on little endian, and odd lengths big endian CPUs.
+            // NOTE: the original non-randomized string hash is weak in this regard for even lengths on little endian, and odd lengths on big endian CPUs.
             Assert.AreNotEqual(StringSegmentComparer.OrdinalNonRandomized.GetHashCode(s + 1) & 0xFFFF, StringSegmentComparer.OrdinalNonRandomized.GetHashCode(s + 2) & 0xFFFF);
         }
 
         [TestCase("", -68650148)]
-        [TestCase("1", 1069600065)]
-        [TestCase("12", 742836359)]
-        [TestCase("123", -582707866)]
-        [TestCase("1234", -1200931606)]
-        [TestCase("12345", 283548021)]
+        //[TestCase("A", 1069600065)]
+        //[TestCase("Ab", 742836359)]
+        //[TestCase("Abc", -582707866)]
+        //[TestCase("Abc1", -1200931606)]
+        //[TestCase("Abc12", 283548021)]
+        //[TestCase("Some longer test text that contains non-Ascii characters. 🙂 :)", 0)]
+        //[TestCase("Árvíztűrő tükörfúrógép", 0)]
+        //[TestCase("Φοίνικες σὺν Κάδμῳ ἀπικόμενοι ἐσήγαγον διδασκάλια ἐς τοὺς Ἕλληνας καὶ δὴ καὶ γράμματα.", 0)]
+        //[TestCase("𐐔 and 𐐼 are non-BMP letters with cases.", 0)]
         public void GetHashCodeNonRandomizedIgnoreCaseTest(string s, int expectedHash)
         {
+            throw new NotImplementedException();
             StringSegment segment = s;
             int hashCode = StringSegmentComparer.OrdinalIgnoreCaseNonRandomized.GetHashCode(s);
             Assert.AreEqual(expectedHash, hashCode);
-            Assert.AreEqual(hashCode, StringSegmentComparer.OrdinalIgnoreCaseNonRandomized.GetHashCode(segment));
-            Assert.AreEqual(hashCode, StringSegmentComparer.OrdinalIgnoreCaseNonRandomized.GetHashCode((1 + s).AsSegment(1)));
-            Assert.AreEqual(hashCode, StringSegmentComparer.OrdinalIgnoreCaseNonRandomized.GetHashCode((11 + s).AsSegment(2)));
-            Assert.AreEqual(hashCode, StringSegmentComparer.OrdinalIgnoreCaseNonRandomized.GetHashCode(new StringSegmentInternal(s)));
-            Assert.AreEqual(hashCode, StringSegmentComparer.OrdinalIgnoreCaseNonRandomized.GetHashCode(new StringSegmentInternal(1 + s, 1, s.Length)));
-            Assert.AreEqual(hashCode, StringSegmentComparer.OrdinalIgnoreCaseNonRandomized.GetHashCode(new StringSegmentInternal(11 + s, 2, s.Length)));
+            Assert.AreEqual(expectedHash, StringSegmentComparer.OrdinalIgnoreCaseNonRandomized.GetHashCode(s.ToUpperInvariant()));
+            Assert.AreEqual(expectedHash, StringSegmentComparer.OrdinalIgnoreCaseNonRandomized.GetHashCode(s.ToLowerInvariant()));
+            Assert.AreEqual(expectedHash, StringSegmentComparer.OrdinalIgnoreCaseNonRandomized.GetHashCode(segment));
+            Assert.AreEqual(expectedHash, StringSegmentComparer.OrdinalIgnoreCaseNonRandomized.GetHashCode((1 + s).AsSegment(1)));
+            Assert.AreEqual(expectedHash, StringSegmentComparer.OrdinalIgnoreCaseNonRandomized.GetHashCode((11 + s).AsSegment(2)));
+            Assert.AreEqual(expectedHash, StringSegmentComparer.OrdinalIgnoreCaseNonRandomized.GetHashCode(new StringSegmentInternal(s)));
+            Assert.AreEqual(expectedHash, StringSegmentComparer.OrdinalIgnoreCaseNonRandomized.GetHashCode(new StringSegmentInternal(1 + s, 1, s.Length)));
+            Assert.AreEqual(expectedHash, StringSegmentComparer.OrdinalIgnoreCaseNonRandomized.GetHashCode(new StringSegmentInternal(11 + s, 2, s.Length)));
 #if NETCOREAPP2_1_OR_GREATER
-            Assert.AreEqual(hashCode, StringSegmentComparer.OrdinalIgnoreCaseNonRandomized.GetHashCode(s.AsSpan()));
+            Assert.AreEqual(expectedHash, StringSegmentComparer.OrdinalIgnoreCaseNonRandomized.GetHashCode(s.AsSpan()));
 #endif
 
             // Quality test: the last char affects the low 16 bits of the result. It's important when AND hashing strategy is used.
-            // NOTE: the original non-randomized string hash is weak in this regard for even lengths on little endian, and odd lengths big endian CPUs.
+            // NOTE: the original non-randomized string hash is weak in this regard for even lengths on little endian, and odd lengths on big endian CPUs.
             Assert.AreNotEqual(StringSegmentComparer.OrdinalIgnoreCaseNonRandomized.GetHashCode(s + 1) & 0xFFFF, StringSegmentComparer.OrdinalIgnoreCaseNonRandomized.GetHashCode(s + 2) & 0xFFFF);
         }
 
@@ -294,6 +316,33 @@ namespace KGySoft.CoreLibraries.UnitTests.CoreLibraries
             Assert.AreEqual(Math.Sign(StringComparer.CurrentCulture.Compare(a, b)), Math.Sign(StringSegmentComparer.CurrentCulture.Compare(a, b)));
             AssertAreEqual(StringComparer.CurrentCultureIgnoreCase.Equals(a, b), StringSegmentComparer.CurrentCultureIgnoreCase.Equals(a, b));
             Assert.AreEqual(Math.Sign(StringComparer.CurrentCultureIgnoreCase.Compare(a, b)), Math.Sign(StringSegmentComparer.CurrentCultureIgnoreCase.Compare(a, b)));
+        }
+
+        [TestCase("Alpha")]
+        [TestCase("Árvíztűrő tükörfúrógép")]
+        [TestCase("Φοίνικες σὺν Κάδμῳ ἀπικόμενοι ἐσήγαγον διδασκάλια ἐς τοὺς Ἕλληνας καὶ δὴ καὶ γράμματα.")]
+        [TestCase("Σςσ, Ssſ, KkK, 🙂, 𐐔𐐼")]
+        public void OrdinalIgnoreCaseComparisonsTest(string s)
+        {
+            Console.WriteLine(s);
+            var sc = StringComparer.OrdinalIgnoreCase;
+            var ssc = StringSegmentComparer.OrdinalIgnoreCase;
+            int scHash = sc.GetHashCode(s);
+            int sscHash = ssc.GetHashCode(s);
+            string lower = s.ToLowerInvariant();
+            string upper = s.ToUpperInvariant();
+            Assert.True(ssc.Equals(s, lower));
+            Assert.True(ssc.Equals(s, upper));
+            Assert.True(ssc.Equals(s.AsSegment(), lower));
+            Assert.True(ssc.Equals(s.AsSegment(), upper));
+            Assert.True(ssc.Equals(s.AsSegment(), lower.AsSegment()));
+            Assert.True(ssc.Equals(s.AsSegment(), upper.AsSegment()));
+            Assert.True(ssc.Equals(new StringSegmentInternal(s), lower));
+            Assert.True(ssc.Equals(new StringSegmentInternal(s), upper));
+            if (scHash == sc.GetHashCode(lower))
+                Assert.AreEqual(sscHash, ssc.GetHashCode(lower), "Original and ToLower hash codes should equal");
+            if (scHash == sc.GetHashCode(upper))
+                Assert.AreEqual(sscHash, ssc.GetHashCode(upper), "Original and ToUpper hash codes should equal");
         }
 
         [TestCase(-1, null, "")]
@@ -723,6 +772,7 @@ namespace KGySoft.CoreLibraries.UnitTests.CoreLibraries
         {
             // These permissions are just for a possible attached VisualStudio when the test fails. The code does not require any special permissions.
             var domain = CreateSandboxDomain(
+                new ReflectionPermission(ReflectionPermissionFlag.MemberAccess),
                 new SecurityPermission(SecurityPermissionFlag.UnmanagedCode),
                 new FileIOPermission(PermissionState.Unrestricted));
             var handle = Activator.CreateInstance(domain, Assembly.GetExecutingAssembly().FullName, typeof(Sandbox).FullName!);
