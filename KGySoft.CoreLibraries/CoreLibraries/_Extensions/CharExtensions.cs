@@ -17,7 +17,11 @@
 
 using System;
 using System.Runtime.CompilerServices;
+#if NETCOREAPP3_0_OR_GREATER
+using System.Text;
+#endif
 
+using KGySoft.Collections;
 using KGySoft.Reflection;
 
 #endregion
@@ -30,6 +34,8 @@ namespace KGySoft.CoreLibraries
     public static class CharExtensions
     {
         #region Nested classes
+
+        #region UnicodeBmpHelper class
 
         private static class UnicodeBmpHelper
         {
@@ -84,6 +90,47 @@ namespace KGySoft.CoreLibraries
 
         #endregion
 
+        #region UnicodeSurrogatesHelper class
+
+        private static class UnicodeSurrogatesHelper
+        {
+            #region Fields
+
+            private static readonly LockFreeCache<uint, uint> toLowerCache = new(SurrogateToLower, null, LockFreeCacheOptions.DefaultOptions);
+
+            #endregion
+
+            #region Methods
+
+            #region Internal Methods
+
+            [MethodImpl(MethodImpl.AggressiveInlining)]
+            internal static uint ToLower(char high, char low) => toLowerCache[high | ((uint)low << 16)];
+
+            #endregion
+
+            #region Private Methods
+
+            private static uint SurrogateToLower(uint value)
+            {
+#if NETCOREAPP3_0_OR_GREATER
+                return ((uint)Rune.ToLowerInvariant(new Rune((char)(value & 0xFFFF), (char)(value >> 16))).Value).AsUtf16();
+
+#else
+                string lower = new String([(char)(value & 0xFFFF), (char)(value >> 16)]).ToLowerInvariant();
+                return lower[0] | (uint)lower[1] << 16;
+#endif
+            }
+
+            #endregion
+
+            #endregion
+        }
+
+        #endregion
+
+        #endregion
+
         #region Methods
 
         #region Public Methods
@@ -116,9 +163,26 @@ namespace KGySoft.CoreLibraries
         /// Similar to Char.ToLowerInvariant (and Char.ToLowerOrdinal in .NET 11+), but
         /// - much faster than those
         /// - behavior is in sync with StringSegmentComparer.OrdinalIgnoreCase
-        /// - normalizes letters that map to the same uppercase letter (e.g. Σ/ς/σ or S/s/ſ or S/s/ſ) - that's why it should not be public
+        /// - may normalize letters that map to the same uppercase letter (e.g. Σ/ς/σ or S/s/ſ or S/s/ſ), but it is platform dependent (ICU vs. NLS)
         /// </summary>
+        [MethodImpl(MethodImpl.AggressiveInlining)]
         internal static char ToLowerOrdinal(this char c) => UnicodeBmpHelper.ToLower(c);
+
+        /// <summary>
+        /// Similar to Rune.ToLowerInvariant, but
+        /// - it is available in older frameworks, too
+        /// - caches the result, so this is faster, even when Rune is available
+        /// - returns a UTF16 pair in little endian character order rather than a Rune.Value-like UTF32 codepoint
+        /// </summary>
+        /// <param name="high"></param>
+        /// <param name="low"></param>
+        /// <returns></returns>
+        [MethodImpl(MethodImpl.AggressiveInlining)]
+        internal static uint ToLowerOrdinal(this char high, char low)
+        {
+            Debug.Assert(Char.IsHighSurrogate(high) && Char.IsLowSurrogate(low));
+            return UnicodeSurrogatesHelper.ToLower(high, low);
+        }
 
         #endregion
 

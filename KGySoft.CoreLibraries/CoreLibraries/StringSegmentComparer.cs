@@ -25,9 +25,6 @@ using System.Runtime.CompilerServices;
 using System.Runtime.Serialization;
 #endif
 using System.Security;
-#if NETCOREAPP3_0_OR_GREATER
-using System.Text;
-#endif
 
 using KGySoft.Collections;
 
@@ -631,9 +628,11 @@ namespace KGySoft.CoreLibraries
 
         /// <summary>
         /// Gets a <see cref="StringSegmentComparer"/> object that performs a case-sensitive ordinal string comparison. The returned comparer is functionally equivalent
-        /// with <see cref="Ordinal"/> but it ensures that the hash code of a specific string is always the same, regardless of the targeted platform or the length of the string.
+        /// with <see cref="Ordinal"/> but it ensures that the hash code of a specific string is always the same, regardless the targeted platform or CPU endianness.
         /// </summary>
         /// <remarks>
+        /// <note type="warning">Do not use this comparer just for performance reasons. <see cref="Ordinal"/> can actually be faster than this comparer,
+        /// as it can use platform-dependent optimizations, without the restriction of forcing the same result on all platforms.</note>
         /// <note type="security">Never use this comparer for a collection that can be populated by a publicly available service because it can be a target
         /// of hash collision attacks, which may radically degrade the performance.</note>
         /// </remarks>
@@ -641,10 +640,15 @@ namespace KGySoft.CoreLibraries
 
         /// <summary>
         /// Gets a <see cref="StringSegmentComparer"/> object that performs a case-insensitive ordinal string comparison. The returned comparer is functionally equivalent
-        /// with <see cref="OrdinalIgnoreCase"/> but it ensures that the hash code of a specific string is stable only within the same process and <see cref="AppDomain"/>.
+        /// with <see cref="OrdinalIgnoreCase"/> but it ensures that the hash code of a specific string is always the same, regardless the targeted platform or CPU endianness.
         /// </summary>
         /// <remarks>
-        /// <note type="security">Never use this comparer for a collection that can be populated by a publicly available service because it can be a target
+        /// <note>Though this comparer is supposed to provide the same result on all platforms and CPU architectures, please note that in some cases
+        /// there still can be differences, depending on the Unicode version and the underlying case converting systems. For example, the Greek small letter sigma has two forms,
+        /// depending on the position (σ and ς), which are considered equal by ICU (the default in .NET 5.0 and above), but different by NLS (older .NET versions, on Windows only).</note>
+        /// <note type="warning">Do not use this comparer just for performance reasons. <see cref="OrdinalIgnoreCase"/> can actually be faster than this comparer,
+        /// as it can use platform-dependent optimizations, without the restriction of forcing the same result on all platforms.</note>
+        /// <note type="security">Never use this comparer for a collection that can be populated by a publicly available service, because it can be a target
         /// of hash collision attacks, which may radically degrade the performance.</note>
         /// </remarks>
         public static StringSegmentComparer OrdinalIgnoreCaseNonRandomized => StringSegmentOrdinalIgnoreCaseNonRandomizedComparer.Instance;
@@ -1081,12 +1085,7 @@ namespace KGySoft.CoreLibraries
                     return (int)(hash1 + hash2 * factor);
 
                 NotAscii:
-#if NETCOREAPP3_0_OR_GREATER
-                    // Using the pointer overload only in .NET Core 3+ where using Rune allows preventing a string allocation for each surrogate pairs.
                     return GetHashCodeOrdinalIgnoreCaseNotAscii((char*)posDword, rem, hash1, hash2, factor);
-#else
-                    return GetHashCodeOrdinalIgnoreCaseNotAscii(s, len - rem, rem, hash1, hash2, factor);
-#endif
                 }
             }
         }
@@ -1182,12 +1181,7 @@ namespace KGySoft.CoreLibraries
                     return (int)(hash1 + hash2 * factor);
 
                 NotAscii:
-#if NETCOREAPP3_0_OR_GREATER
-                    // Using the pointer overload only in .NET Core 3+ where using Rune allows preventing a string allocation for each surrogate pairs.
                     return GetHashCodeOrdinalIgnoreCaseNotAscii((char*)pos, (int)(end + 4 - (char*)pos), hash1, hash2, factor);
-#else
-                    return GetHashCodeOrdinalIgnoreCaseNotAscii(s, (int)((char*)pos - ptrString), (int)(end + 4 - (char*)pos), hash1, hash2, factor);
-#endif
                 }
             }
         }
@@ -1345,11 +1339,10 @@ namespace KGySoft.CoreLibraries
             return (int)(hash1 + hash2 * factor);
 
         NotAscii:
-            return GetHashCodeOrdinalIgnoreCaseNotAscii(s, pos, end + 4 - pos, hash1, hash2, factor);
+            return GetHashCodeOrdinalIgnoreCaseNotAsciiPartiallyTrusted(s, pos, end + 4 - pos, hash1, hash2, factor);
         }
 #endif
 
-#if NETCOREAPP2_1_OR_GREATER || NETSTANDARD2_1_OR_GREATER
         private static unsafe int GetHashCodeOrdinalIgnoreCaseNotAscii(char* s, int length, uint hash1, uint hash2, uint factor)
         {
             Debug.Assert(length > 0);
@@ -1362,13 +1355,7 @@ namespace KGySoft.CoreLibraries
                 takeLast = false;
                 if (Char.IsHighSurrogate(s[0]) && s + 1 < end && Char.IsLowSurrogate(s[1]))
                 {
-#if NETCOREAPP3_0_OR_GREATER
-                    value = (uint)Rune.ToLowerInvariant(new Rune(s[0], s[1])).Value;
-#else
-                    // .NET Core/Standard 2.1 issue: as there is no Char.IsUpper(char, char), allocating a string for all surrogate pairs
-                    string lower = new String(s, 0, 2).ToLowerInvariant();
-                    value = lower[0] | (uint)lower[1] << 16;
-#endif
+                    value = s[0].ToLowerOrdinal(s[1]);
                     s += 2;
                 }
                 else
@@ -1396,10 +1383,10 @@ namespace KGySoft.CoreLibraries
                 hash2 ^= end[-1].ToLowerOrdinal();
             return (int)(hash1 + hash2 * factor);
         }
-#endif
 
+#if NETFRAMEWORK || NETSTANDARD2_0
         [MethodImpl(MethodImpl.AggressiveInlining)]
-        private static int GetHashCodeOrdinalIgnoreCaseNotAscii(string s, int pos, int length, uint hash1, uint hash2, uint factor)
+        private static int GetHashCodeOrdinalIgnoreCaseNotAsciiPartiallyTrusted(string s, int pos, int length, uint hash1, uint hash2, uint factor)
         {
             Debug.Assert(length > 0);
             bool isOdd = true;
@@ -1415,17 +1402,7 @@ namespace KGySoft.CoreLibraries
                 if (Char.IsHighSurrogate(c) && pos < end && Char.IsLowSurrogate(low = s[pos]))
                 {
                     pos += 1;
-#if NETCOREAPP3_0_OR_GREATER
-                    value = (uint)Rune.ToLowerInvariant(new Rune(c, low)).Value;
-#else
-                    if (Char.IsUpper(s, pos - 2))
-                    {
-                        string lower = new String([c, low]).ToLowerInvariant();
-                        value = lower[0] | (uint)lower[1] << 16;
-                    }
-                    else
-                        value = c | (uint)low << 16;
-#endif
+                    value = c.ToLowerOrdinal(low);
                 }
                 else
                 {
@@ -1451,6 +1428,7 @@ namespace KGySoft.CoreLibraries
                 hash2 ^= s[pos - 1].ToLowerOrdinal();
             return (int)(hash1 + hash2 * factor);
         }
+#endif
 
         private static bool IsAsciiPair(uint value) => (value & ~0x007F_007Fu) == 0;
 
@@ -1759,12 +1737,7 @@ namespace KGySoft.CoreLibraries
                     return (int)(hash1 + hash2 * StringSegmentOrdinalNonRandomizedComparer.Factor);
 
                 NotAscii:
-#if NETCOREAPP3_0_OR_GREATER
-                    // Using the pointer overload only in .NET Core 3+ where using Rune allows preventing a string allocation for each surrogate pairs.
                     return GetHashCodeOrdinalIgnoreCaseNonRandomizedNotAscii((char*)posDword, rem, hash1, hash2);
-#else
-                    return GetHashCodeOrdinalIgnoreCaseNonRandomizedNotAscii(s, len - rem, rem, hash1, hash2);
-#endif
                 }
             }
         }
@@ -1844,12 +1817,7 @@ namespace KGySoft.CoreLibraries
                     return (int)(hash1 + hash2 * StringSegmentOrdinalNonRandomizedComparer.Factor);
 
                 NotAscii:
-#if NETCOREAPP3_0_OR_GREATER
-                    // Using the pointer overload only in .NET Core 3+ where using Rune allows preventing a string allocation for each surrogate pairs.
                     return GetHashCodeOrdinalIgnoreCaseNonRandomizedNotAscii((char*)pos, (int)(end + 4 - (char*)pos), hash1, hash2);
-#else
-                    return GetHashCodeOrdinalIgnoreCaseNonRandomizedNotAscii(s, (int)((char*)pos - ptrString), (int)(end + 4 - (char*)pos), hash1, hash2);
-#endif
                 }
             }
         }
@@ -1912,7 +1880,7 @@ namespace KGySoft.CoreLibraries
             return (int)(hash1 + hash2 * StringSegmentOrdinalNonRandomizedComparer.Factor);
 
         NotAscii:
-            return GetHashCodeOrdinalIgnoreCaseNonRandomizedNotAscii(s, pos, end + 4 - pos, hash1, hash2);
+            return GetHashCodeOrdinalIgnoreCaseNonRandomizedNotAsciiCompatible(s, pos, end + 4 - pos, hash1, hash2);
         }
 
 #if NETCOREAPP2_1_OR_GREATER || NETSTANDARD2_1_OR_GREATER
@@ -2048,7 +2016,6 @@ namespace KGySoft.CoreLibraries
         }
 #endif
 
-#if NETCOREAPP2_1_OR_GREATER || NETSTANDARD2_1_OR_GREATER
         private static unsafe int GetHashCodeOrdinalIgnoreCaseNonRandomizedNotAscii(char* s, int length, uint hash1, uint hash2)
         {
             Debug.Assert(length > 0);
@@ -2061,13 +2028,7 @@ namespace KGySoft.CoreLibraries
                 takeLast = false;
                 if (Char.IsHighSurrogate(s[0]) && s + 1 < end && Char.IsLowSurrogate(s[1]))
                 {
-#if NETCOREAPP3_0_OR_GREATER
-                    value = ((uint)Rune.ToLowerInvariant(new Rune(s[0], s[1])).Value).AsUtf16();
-#else
-                    // .NET Core/Standard 2.1 issue: as there is no Char.IsUpper(char, char), allocating a string for all surrogate pairs
-                    string lower = new String(s, 0, 2).ToLowerInvariant();
-                    value = lower[0] | (uint)lower[1] << 16;
-#endif
+                    value = s[0].ToLowerOrdinal(s[1]);
                     s += 2;
                 }
                 else
@@ -2095,9 +2056,8 @@ namespace KGySoft.CoreLibraries
                 hash2 ^= end[-1].ToLowerOrdinal();
             return (int)(hash1 + hash2 * StringSegmentOrdinalNonRandomizedComparer.Factor);
         }
-#endif
 
-        private static int GetHashCodeOrdinalIgnoreCaseNonRandomizedNotAscii(string s, int pos, int length, uint hash1, uint hash2)
+        private static int GetHashCodeOrdinalIgnoreCaseNonRandomizedNotAsciiCompatible(string s, int pos, int length, uint hash1, uint hash2)
         {
             Debug.Assert(length > 0);
             bool isOdd = true;
@@ -2113,17 +2073,7 @@ namespace KGySoft.CoreLibraries
                 if (Char.IsHighSurrogate(c) && pos < end && Char.IsLowSurrogate(low = s[pos]))
                 {
                     pos += 1;
-#if NETCOREAPP3_0_OR_GREATER
-                    value = ((uint)Rune.ToLowerInvariant(new Rune(c, low)).Value).AsUtf16();
-#else
-                    if (Char.IsUpper(s, pos - 2))
-                    {
-                        string lower = new String([c, low]).ToLowerInvariant();
-                        value = lower[0] | (uint)lower[1] << 16;
-                    }
-                    else
-                        value = c | (uint)low << 16;
-#endif
+                    value = c.ToLowerOrdinal(low);
                 }
                 else
                 {
