@@ -28,6 +28,9 @@ using System.Runtime.Intrinsics.Arm;
 #if NET6_0_OR_GREATER
 using System.Runtime.Intrinsics.X86;
 #endif
+#if NETCOREAPP3_0_OR_GREATER
+using System.Text;
+#endif
 
 #endregion
 
@@ -91,6 +94,18 @@ namespace KGySoft.CoreLibraries
             return value << offset;
 #endif
         }
+
+#if NETCOREAPP3_0_OR_GREATER
+        /// <summary>
+        /// Converts a UTF32 code point to a UTF16 surrogate pair in little endian character order.
+        /// </summary>
+        internal static uint AsUtf16(this uint value)
+        {
+            Debug.Assert(Rune.IsValid(value) && new Rune(value).Utf16SequenceLength == 2);
+            return ((value + ((0xD800u - 0x40u) << 10)) >> 10) // high surrogate
+                | ((value & 0x3FFu) + 0xDC00u) << 16; // low surrogate
+        }
+#endif
 
         #endregion
     }

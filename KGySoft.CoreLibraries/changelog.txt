@@ -22,11 +22,17 @@
 ! KGySoft.CoreLibraries namespace:
 ==================================
 ! StringSegmentComparer class:
-  ! OrdinalNonRandomized property: The GetHashCode methods return different results than in the previous versions.
-  ! OrdinalRandomized property: It has been made obsolete, and returns the value of the Ordinal property, which is
-    also randomized.
-  ! OrdinalIgnoreCaseRandomized property: It has been made obsolete, and returns the value of the Ordinal property,
-    which is also randomized.
+  ! Ordinal/OrdinalIgnoreCase properties:
+    ! They are now randomized in all target platforms for all lengths.
+    * Improved performance.
+  ! OrdinalIgnoreCase property:
+    ! It is now randomized in all target platforms for all lengths.
+    * Improved performance.
+  ! OrdinalNonRandomized/OrdinalIgnoreCaseNonRandomized properties:
+    ! Their GetHashCode methods return different results than in the previous versions.
+    * Improved performance.
+  ! OrdinalRandomized/OrdinalIgnoreCaseRandomized properties: They have been made obsolete, and return the same
+    values as the Ordinal/OrdinalIgnoreCase properties, which are also randomized.
 * ObjectExtensionc class:
   + Convert/TryConvert methods:
     + Supporting NFloat type (.NET 6.0 and above)

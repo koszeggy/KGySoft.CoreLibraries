@@ -63,18 +63,15 @@ namespace KGySoft.CoreLibraries.UnitTests.CoreLibraries
                 test.GetHashCodeNonRandomizedTest("Abc1", 751678753);
                 test.GetHashCodeNonRandomizedTest("Abc12", 64571008);
                 test.GetHashCodeNonRandomizedTest("Some longer test text that contains non-Ascii characters. 🙂 :)", -1458084373);
-                return;
 
                 test.GetHashCodeNonRandomizedIgnoreCaseTest("", -68650148);
-                test.GetHashCodeNonRandomizedIgnoreCaseTest("A", 1069600065);
-                test.GetHashCodeNonRandomizedIgnoreCaseTest("Ab", 742836359);
-                test.GetHashCodeNonRandomizedIgnoreCaseTest("Abc", -582707866);
-                test.GetHashCodeNonRandomizedIgnoreCaseTest("Abc1", -1200931606);
-                test.GetHashCodeNonRandomizedIgnoreCaseTest("Abc12", 283548021);
-                test.GetHashCodeNonRandomizedIgnoreCaseTest("Some longer test text that contains non-Ascii characters. 🙂 :)", 0);
-                test.GetHashCodeNonRandomizedIgnoreCaseTest("Árvíztűrő tükörfúrógép", 0);
-                test.GetHashCodeNonRandomizedIgnoreCaseTest("Φοίνικες σὺν Κάδμῳ ἀπικόμενοι ἐσήγαγον διδασκάλια ἐς τοὺς Ἕλληνας καὶ δὴ καὶ γράμματα.", 0);
-                test.GetHashCodeNonRandomizedIgnoreCaseTest("𐐔 and 𐐼 are non-BMP letters with cases.", 0);
+                test.GetHashCodeNonRandomizedIgnoreCaseTest("A", 1758161745);
+                test.GetHashCodeNonRandomizedIgnoreCaseTest("Ab", -900282233);
+                test.GetHashCodeNonRandomizedIgnoreCaseTest("Abc", 108999590);
+                test.GetHashCodeNonRandomizedIgnoreCaseTest("Abc1", 751678721);
+                test.GetHashCodeNonRandomizedIgnoreCaseTest("Abc12", 1832470112);
+                test.GetHashCodeNonRandomizedIgnoreCaseTest("Some longer test text that contains non-Ascii characters. 🙂 :)", -26944523);
+                test.GetHashCodeNonRandomizedIgnoreCaseTest("Árvíztűrő tükörfúrógép", -1946193930);
             }
         }
 #endif
@@ -218,6 +215,7 @@ namespace KGySoft.CoreLibraries.UnitTests.CoreLibraries
             // Quality test: the last char affects the low 16 bits of the result. It's important when AND hashing strategy is used.
             // NOTE: the original non-randomized string hash is weak in this regard for even lengths on little endian, and odd lengths big endian CPUs.
             Assert.AreNotEqual($"{s}1".AsSegment().GetHashCode() & 0xFFFF, $"{s}2".AsSegment().GetHashCode() & 0xFFFF);
+            Assert.AreNotEqual($"{s}1".AsSegment().GetHashCodeOrdinalIgnoreCase() & 0xFFFF, $"{s}2".AsSegment().GetHashCodeOrdinalIgnoreCase() & 0xFFFF);
         }
 
         [TestCase("", -68650148)]
@@ -248,18 +246,21 @@ namespace KGySoft.CoreLibraries.UnitTests.CoreLibraries
         }
 
         [TestCase("", -68650148)]
-        //[TestCase("A", 1069600065)]
-        //[TestCase("Ab", 742836359)]
-        //[TestCase("Abc", -582707866)]
-        //[TestCase("Abc1", -1200931606)]
-        //[TestCase("Abc12", 283548021)]
-        //[TestCase("Some longer test text that contains non-Ascii characters. 🙂 :)", 0)]
-        //[TestCase("Árvíztűrő tükörfúrógép", 0)]
-        //[TestCase("Φοίνικες σὺν Κάδμῳ ἀπικόμενοι ἐσήγαγον διδασκάλια ἐς τοὺς Ἕλληνας καὶ δὴ καὶ γράμματα.", 0)]
-        //[TestCase("𐐔 and 𐐼 are non-BMP letters with cases.", 0)]
+        [TestCase("A", 1758161745)]
+        [TestCase("Ab", -900282233)]
+        [TestCase("Abc", 108999590)]
+        [TestCase("Abc1", 751678721)]
+        [TestCase("Abc12", 1832470112)]
+        [TestCase("Some longer test text that contains non-Ascii characters. 🙂 :)", -26944523)]
+        [TestCase("Árvíztűrő tükörfúrógép", -1946193930)]
+#if NET5_0_OR_GREATER || !WINDOWS
+        [TestCase("Φοίνικες σὺν Κάδμῳ ἀπικόμενοι ἐσήγαγον διδασκάλια ἐς τοὺς Ἕλληνας καὶ δὴ καὶ γράμματα.", 1351446896)] // ICU considers σ, ς and Σ equal
+#else
+        [TestCase("Φοίνικες σὺν Κάδμῳ ἀπικόμενοι ἐσήγαγον διδασκάλια ἐς τοὺς Ἕλληνας καὶ δὴ καὶ γράμματα.", -1380122602)] // NLS considers ς different from σ and Σ
+#endif
+        [TestCase("𐐔 and 𐐼 are non-BMP letters with cases.", -1234736366)]
         public void GetHashCodeNonRandomizedIgnoreCaseTest(string s, int expectedHash)
         {
-            throw new NotImplementedException();
             StringSegment segment = s;
             int hashCode = StringSegmentComparer.OrdinalIgnoreCaseNonRandomized.GetHashCode(s);
             Assert.AreEqual(expectedHash, hashCode);
@@ -331,14 +332,16 @@ namespace KGySoft.CoreLibraries.UnitTests.CoreLibraries
             int sscHash = ssc.GetHashCode(s);
             string lower = s.ToLowerInvariant();
             string upper = s.ToUpperInvariant();
-            Assert.True(ssc.Equals(s, lower));
-            Assert.True(ssc.Equals(s, upper));
-            Assert.True(ssc.Equals(s.AsSegment(), lower));
-            Assert.True(ssc.Equals(s.AsSegment(), upper));
-            Assert.True(ssc.Equals(s.AsSegment(), lower.AsSegment()));
-            Assert.True(ssc.Equals(s.AsSegment(), upper.AsSegment()));
-            Assert.True(ssc.Equals(new StringSegmentInternal(s), lower));
-            Assert.True(ssc.Equals(new StringSegmentInternal(s), upper));
+            bool lowerEquals = sc.Equals(s, lower);
+            bool upperEquals = sc.Equals(s, upper);
+            AssertAreEqual(lowerEquals, ssc.Equals(s, lower));
+            AssertAreEqual(upperEquals, ssc.Equals(s, upper));
+            AssertAreEqual(lowerEquals, ssc.Equals(s.AsSegment(), lower));
+            AssertAreEqual(upperEquals, ssc.Equals(s.AsSegment(), upper));
+            AssertAreEqual(lowerEquals, ssc.Equals(s.AsSegment(), lower.AsSegment()));
+            AssertAreEqual(upperEquals, ssc.Equals(s.AsSegment(), upper.AsSegment()));
+            AssertAreEqual(lowerEquals, ssc.Equals(new StringSegmentInternal(s), lower));
+            AssertAreEqual(upperEquals, ssc.Equals(new StringSegmentInternal(s), upper));
             if (scHash == sc.GetHashCode(lower))
                 Assert.AreEqual(sscHash, ssc.GetHashCode(lower), "Original and ToLower hash codes should equal");
             if (scHash == sc.GetHashCode(upper))
