@@ -62,10 +62,7 @@ namespace KGySoft.Collections
     /// by using <see cref="StringSegment"/> (supported on every platform) and <see cref="ReadOnlySpan{T}"><![CDATA[ReadOnlySpan<char>]]></see>
     /// (in .NET Core 2.1/.NET Standard 2.1 and above) instances.</para>
     /// <para>The <see cref="StringKeyedDictionary{TValue}"/> class uses a custom hashing, which usually makes it faster
-    /// than a regular <see cref="Dictionary{TKey,TValue}"/> with <see cref="string">string</see> key.
-    /// <note type="security">Without specifying a comparer, the <see cref="StringKeyedDictionary{TValue}"/> class
-    /// does not use randomized hashing for keys no longer than 32 characters. If you want to expose a <see cref="StringKeyedDictionary{TValue}"/>
-    /// to a public service, then make sure you use it with a randomized hash comparer (e.g. with <see cref="StringSegmentComparer.OrdinalRandomized"/>).</note></para>
+    /// than a regular <see cref="Dictionary{TKey,TValue}"/> with <see cref="string">string</see> key.</para>
     /// <para>Depending on the context, the <see cref="StringKeyedDictionary{TValue}"/> can return either a value type or reference type enumerator.
     /// When used in a C# <see langword="foreach"/> statement directly, the public <see cref="Enumerator"/> type is used, which is a value type
     /// (this behavior is similar to the regular <see cref="Dictionary{TKey,TValue}"/> class). But when the enumerator is obtained via the <see cref="IEnumerable{T}"/> interface
@@ -1002,21 +999,39 @@ namespace KGySoft.Collections
         /// </summary>
         /// <param name="capacity">The initial capacity that the <see cref="StringKeyedDictionary{TValue}"/> can contain.</param>
         /// <param name="ignoreCase"><see langword="true"/> to ignore case when comparing keys; otherwise, <see langword="false"/>.</param>
-        /// <param name="useRandomizedHash"><see langword="true"/> to use a comparer that generates randomized hash codes for any string length; otherwise, <see langword="false"/>. This parameter is optional.
-        /// <br/>Default value: <see langword="false"/>.</param>
-        public StringKeyedDictionary(int capacity, bool ignoreCase, bool useRandomizedHash = false) : this(capacity)
+        /// <param name="useRandomizedHash"><see langword="true"/> to use a comparer that generates randomized hash codes; otherwise, <see langword="false"/>.</param>
+        [Obsolete("The non-randomized comparer does not provide a better performance anymore. You still can explicitly specify a comparer by using the applicable overloads.")]
+        public StringKeyedDictionary(int capacity, bool ignoreCase, bool useRandomizedHash) : this(capacity)
             => comparer = ignoreCase
-                ? useRandomizedHash ? StringSegmentComparer.OrdinalIgnoreCaseRandomized : StringSegmentComparer.OrdinalIgnoreCase
-                : useRandomizedHash ? StringSegmentComparer.OrdinalRandomized : null;
+                ? useRandomizedHash ? StringSegmentComparer.OrdinalIgnoreCase : StringSegmentComparer.OrdinalIgnoreCaseNonRandomized
+                : useRandomizedHash ? null : StringSegmentComparer.OrdinalNonRandomized;
+
+        /// <summary>
+        /// Initializes a new instance of the <see cref="StringKeyedDictionary{TValue}"/> class
+        /// using the specified <paramref name="capacity"/> and an ordinal comparer that satisfies the specified parameters.
+        /// </summary>
+        /// <param name="capacity">The initial capacity that the <see cref="StringKeyedDictionary{TValue}"/> can contain.</param>
+        /// <param name="ignoreCase"><see langword="true"/> to ignore case when comparing keys; otherwise, <see langword="false"/>.</param>
+        public StringKeyedDictionary(int capacity, bool ignoreCase) : this(capacity)
+            => comparer = ignoreCase ? StringSegmentComparer.OrdinalIgnoreCase : null;
 
         /// <summary>
         /// Initializes a new instance of the <see cref="StringKeyedDictionary{TValue}"/> class
         /// that uses an ordinal comparer that satisfies the specified parameters.
         /// </summary>
         /// <param name="ignoreCase"><see langword="true"/> to ignore case when comparing keys; otherwise, <see langword="false"/>.</param>
-        /// <param name="useRandomizedHash"><see langword="true"/> to use a comparer that generates randomized hash codes for any string length; otherwise, <see langword="false"/>. This parameter is optional.
-        /// <br/>Default value: <see langword="false"/>.</param>
-        public StringKeyedDictionary(bool ignoreCase, bool useRandomizedHash = false) : this(0, ignoreCase, useRandomizedHash)
+        public StringKeyedDictionary(bool ignoreCase) : this(0, ignoreCase)
+        {
+        }
+
+        /// <summary>
+        /// Initializes a new instance of the <see cref="StringKeyedDictionary{TValue}"/> class
+        /// that uses an ordinal comparer that satisfies the specified parameters.
+        /// </summary>
+        /// <param name="ignoreCase"><see langword="true"/> to ignore case when comparing keys; otherwise, <see langword="false"/>.</param>
+        /// <param name="useRandomizedHash"><see langword="true"/> to use a comparer that generates randomized hash codes; otherwise, <see langword="false"/>.</param>
+        [Obsolete("The non-randomized comparer does not provide a better performance anymore. You still can explicitly specify a comparer by using the applicable overloads.")]
+        public StringKeyedDictionary(bool ignoreCase, bool useRandomizedHash) : this(0, ignoreCase, useRandomizedHash)
         {
         }
 

@@ -81,10 +81,9 @@ namespace KGySoft.Collections
     /// <item>If it is expected that there will be many hash collisions.</item>
     /// <item>If the collection is needed to be serialized.</item>
     /// </list>
-    /// <note type="tip">If <typeparamref name="T"/> is <see cref="string">string</see> and it is safe to use a non-randomized string comparer,
-    /// then you can pass <see cref="StringSegmentComparer.Ordinal">StringSegmentComparer.Ordinal</see> to the constructor for even better performance.
-    /// Or, you can use <see cref="StringSegmentComparer.OrdinalRandomized">StringSegmentComparer.OrdinalRandomized</see> to use a comparer with randomized hash also on
-    /// platforms where default string hashing is not randomized (e.g. in .NET Framework 3.5).</note></para>
+    /// <note type="tip">If <typeparamref name="TKey"/> is <see cref="string">string</see>, then you can
+    /// pass <see cref="StringSegmentComparer.Ordinal">StringSegmentComparer.Ordinal</see> to the constructor for better performance.
+    /// As it is always randomized, it is useful also on platforms where default string hashing is not randomized (e.g. in .NET Framework 3.5).</note></para>
     /// <para><strong>When to prefer</strong>&#160;<see cref="LockingCollection{T}"/> over <see cref="ThreadSafeHashSet{T}"/>:
     /// <list type="bullet">
     /// <item>If you just need a wrapper for an already existing <see cref="ICollection{T}"/> without copying the actual items.</item>
@@ -410,8 +409,9 @@ namespace KGySoft.Collections
         /// <param name="strategy">The hashing strategy to be used in the created <see cref="ThreadSafeHashSet{T}"/>. This parameter is optional.
         /// <br/>Default value: <see cref="HashingStrategy.Auto"/>.</param>
         /// <remarks>
-        /// <note type="tip">If <typeparamref name="T"/> is <see cref="string">string</see> and it is safe to use a non-randomized string comparer,
-        /// then you can pass <see cref="StringSegmentComparer.Ordinal">StringSegmentComparer.Ordinal</see> to the <paramref name="comparer"/> parameter for better performance.</note>
+        /// <note type="tip">If <typeparamref name="TKey"/> is <see cref="string">string</see>, then you can
+        /// pass <see cref="StringSegmentComparer.Ordinal">StringSegmentComparer.Ordinal</see> to the <paramref name="comparer"/> parameter for better performance.
+        /// As it is always randomized, it is useful also on platforms where default string hashing is not randomized (e.g. in .NET Framework 3.5).</note>
         /// </remarks>
         public ThreadSafeHashSet(IEqualityComparer<T>? comparer, HashingStrategy strategy = HashingStrategy.Auto)
             : this(defaultCapacity, comparer, strategy)
@@ -430,8 +430,9 @@ namespace KGySoft.Collections
         /// <param name="strategy">The hashing strategy to be used in the created <see cref="ThreadSafeHashSet{T}"/>. This parameter is optional.
         /// <br/>Default value: <see cref="HashingStrategy.Auto"/>.</param>
         /// <remarks>
-        /// <note type="tip">If <typeparamref name="T"/> is <see cref="string">string</see> and it is safe to use a non-randomized string comparer,
-        /// then you can pass <see cref="StringSegmentComparer.Ordinal">StringSegmentComparer.Ordinal</see> to the <paramref name="comparer"/> parameter for better performance.</note>
+        /// <note type="tip">If <typeparamref name="TKey"/> is <see cref="string">string</see>, then you can
+        /// pass <see cref="StringSegmentComparer.Ordinal">StringSegmentComparer.Ordinal</see> to the <paramref name="comparer"/> parameter for better performance.
+        /// As it is always randomized, it is useful also on platforms where default string hashing is not randomized (e.g. in .NET Framework 3.5).</note>
         /// </remarks>
         public ThreadSafeHashSet(int capacity, IEqualityComparer<T>? comparer, HashingStrategy strategy = HashingStrategy.Auto)
         {
@@ -462,8 +463,9 @@ namespace KGySoft.Collections
         /// <param name="strategy">The hashing strategy to be used in the created <see cref="ThreadSafeHashSet{T}"/>. This parameter is optional.
         /// <br/>Default value: <see cref="HashingStrategy.Auto"/>.</param>
         /// <remarks>
-        /// <note type="tip">If <typeparamref name="T"/> is <see cref="string">string</see> and it is safe to use a non-randomized string comparer,
-        /// then you can pass <see cref="StringSegmentComparer.Ordinal">StringSegmentComparer.Ordinal</see> to the <paramref name="comparer"/> parameter for better performance.</note>
+        /// <note type="tip">If <typeparamref name="TKey"/> is <see cref="string">string</see>, then you can
+        /// pass <see cref="StringSegmentComparer.Ordinal">StringSegmentComparer.Ordinal</see> to the <paramref name="comparer"/> parameter for better performance.
+        /// As it is always randomized, it is useful also on platforms where default string hashing is not randomized (e.g. in .NET Framework 3.5).</note>
         /// </remarks>
         [SuppressMessage("ReSharper", "PossibleMultipleEnumeration", Justification = "TryInitialize will not enumerate when multiple enumeration could be a problem")]
         public ThreadSafeHashSet(IEnumerable<T> collection, IEqualityComparer<T>? comparer = null, HashingStrategy strategy = HashingStrategy.Auto)

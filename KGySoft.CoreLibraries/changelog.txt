@@ -56,8 +56,12 @@
     + Supporting NFloat type (.NET 6.0 and above)
     + Supporting BFloat16/Decimal32/Decimal64/Decimal128 types (.NET 11.0 and above)
 
-+ KGySoft.Collections namespace:
+! KGySoft.Collections namespace:
 ================================
+! StringKeyedDictionary<TValue> class:
+  ! The constructors with the bool useRandomizedHash parameter have been made obsolete. As this parameter was
+    optional, new constructor overloads have been introduced without this parameter that always use a comparer
+    with randomized hashing.
 + AllowNullDictionary<TKey, TValue> class:
   + New public Comparer property.
 
