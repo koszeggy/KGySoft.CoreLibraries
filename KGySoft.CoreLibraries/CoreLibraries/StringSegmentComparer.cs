@@ -49,7 +49,8 @@ namespace KGySoft.CoreLibraries
     /// <para>This class exists to support lookup operations by <see cref="StringSegment"/> and <see cref="ReadOnlySpan{T}"><![CDATA[ReadOnlySpan<char>]]></see> instances
     /// for <see cref="IStringKeyedDictionary{TValue}"/> and <see cref="IStringKeyedReadOnlyDictionary{TValue}"/> implementations, such as the <see cref="StringKeyedDictionary{TValue}"/> class.</para>
     /// <para>Actually you can use this comparer anywhere where you would just use a <see cref="StringComparer"/>.
-    /// Some members may provide bette performance or improved functionality than the regular <see cref="StringComparer"/> members, especially on older platforms.</para>
+    /// Some members may provide better performance or improved functionality than the regular <see cref="StringComparer"/> members,
+    /// especially when using ordinal comparers with hash code calculation.</para>
     /// <note type="tip">Starting with .NET 9.0 this class implements the <see cref="IAlternateEqualityComparer{TAlternate,T}"/> interface, supporting both <see cref="StringSegment"/>
     /// and <see cref="ReadOnlySpan{T}"><![CDATA[ReadOnlySpan<char>]]></see> types. This makes possible to use a regular <see cref="Dictionary{TKey,TValue}"/> class
     /// with <see cref="StringSegment"/> lookup if you initialize it with a <see cref="StringSegmentComparer"/> instance (see the static members) and use
@@ -614,7 +615,7 @@ namespace KGySoft.CoreLibraries
         /// Gets a <see cref="StringSegmentComparer"/> object that performs a case-sensitive ordinal string comparison.
         /// The returned comparer is functionally equivalent with <see cref="Ordinal"/>.
         /// </summary>
-        [Obsolete("Since V11 it is the same as Ordinal.")]
+        [Obsolete("Since v11.0 it is the same as Ordinal, which is now always randomized, like this property was before.")]
         [EditorBrowsable(EditorBrowsableState.Never)]
         public static StringSegmentComparer OrdinalRandomized => Ordinal;
 
@@ -622,7 +623,7 @@ namespace KGySoft.CoreLibraries
         /// Gets a <see cref="StringSegmentComparer"/> object that performs a case-insensitive ordinal string comparison.
         /// The returned comparer is functionally equivalent with <see cref="OrdinalIgnoreCase"/>.
         /// </summary>
-        [Obsolete("Since V11 it is the same as OrdinalIgnoreCase.")]
+        [Obsolete("Since v11.0 it is the same as OrdinalIgnoreCase, which is now always randomized, like this property was before.")]
         [EditorBrowsable(EditorBrowsableState.Never)]
         public static StringSegmentComparer OrdinalIgnoreCaseRandomized => OrdinalIgnoreCase;
 
@@ -789,7 +790,7 @@ namespace KGySoft.CoreLibraries
         {
 #if NETFRAMEWORK || NETSTANDARD2_0
             if (EnvironmentHelper.IsPartiallyTrustedDomain)
-                return GetHashCodeOrdinalPartiallyTrusted(s, 0, s.Length, seed1, seed2, factor);
+                return GetHashCodeOrdinalCompatible(s, 0, s.Length, seed1, seed2, factor);
 #endif
 
             uint hash1 = seed1;
@@ -839,7 +840,7 @@ namespace KGySoft.CoreLibraries
         {
 #if NETFRAMEWORK || NETSTANDARD2_0
             if (EnvironmentHelper.IsPartiallyTrustedDomain)
-                return GetHashCodeOrdinalPartiallyTrusted(s, offset, length, seed1, seed2, factor);
+                return GetHashCodeOrdinalCompatible(s, offset, length, seed1, seed2, factor);
 #endif
 
             uint hash1 = seed1;
@@ -976,22 +977,20 @@ namespace KGySoft.CoreLibraries
         }
 #endif
 
-#if NETFRAMEWORK || NETSTANDARD2_0
         [MethodImpl(MethodImpl.AggressiveInlining)]
-        private static int GetHashCodeOrdinalPartiallyTrusted(string s, int offset, int length, uint seed1, uint seed2, uint factor)
+        private static int GetHashCodeOrdinalCompatible(string s, int offset, int length, uint seed1, uint seed2, uint factor)
         {
             uint hash1 = seed1;
             uint hash2 = seed2;
 
-            // The fallback implementation without using pointers. It always produces the same result as the pointer-using version on little-endian architectures.
-            // Though it could be any custom algorithm, it ended up very similar to GetHashCodeOrdinalNonRandomizedCompatible (except that it does not demand real rotations),
-            // as this is actually still faster than processing a single character in one iteration.
+            // The fallback implementation without using pointers. Called in .NET Framework in partially trusted domains to avoid possible VerificationException,
+            // and from the non-randomized path on big-endian CPUs. Unlike in the GetHashCodeOrdinal methods, we always use proper rotations here.
             int pos = offset;
             int end = pos + length - 4;
             while (pos <= end)
             {
-                hash1 = (hash1.RotateOrShiftLeft(5) + hash1) ^ (s[pos] | ((uint)s[pos + 1] << 16));
-                hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ (s[pos + 2] | ((uint)s[pos + 3] << 16));
+                hash1 = (hash1.RotateLeft(5) + hash1) ^ (s[pos] | ((uint)s[pos + 1] << 16));
+                hash2 = (hash2.RotateLeft(5) + hash2) ^ (s[pos + 2] | ((uint)s[pos + 3] << 16));
                 pos += 4;
             }
 
@@ -999,17 +998,17 @@ namespace KGySoft.CoreLibraries
             {
                 case 3:
                     uint value1 = s[pos] | ((uint)s[pos + 1] << 16);
-                    hash1 = (hash1.RotateOrShiftLeft(5) + hash1) ^ value1;
-                    hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ s[pos + 2];
+                    hash1 = (hash1.RotateLeft(5) + hash1) ^ value1;
+                    hash2 = (hash2.RotateLeft(5) + hash2) ^ s[pos + 2];
                     break;
 
                 case 2:
-                    hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ (s[pos] | ((uint)s[pos + 1] << 16));
+                    hash2 = (hash2.RotateLeft(5) + hash2) ^ (s[pos] | ((uint)s[pos + 1] << 16));
                     hash2 ^= s[pos + 1];
                     break;
 
                 case 1:
-                    hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ s[pos];
+                    hash2 = (hash2.RotateLeft(5) + hash2) ^ s[pos];
                     break;
 
                 case 0 when length > 0:
@@ -1019,7 +1018,6 @@ namespace KGySoft.CoreLibraries
 
             return (int)(hash1 + hash2 * factor);
         }
-#endif
 
         #endregion
 
@@ -1031,7 +1029,7 @@ namespace KGySoft.CoreLibraries
         {
 #if NETFRAMEWORK || NETSTANDARD2_0
             if (EnvironmentHelper.IsPartiallyTrustedDomain)
-                return GetHashCodeOrdinalIgnoreCasePartiallyTrusted(s, 0, s.Length, seed1, seed2, factor);
+                return GetHashCodeOrdinalIgnoreCaseCompatible(s, 0, s.Length, seed1, seed2, factor);
 #endif
 
             uint hash1 = seed1;
@@ -1096,7 +1094,7 @@ namespace KGySoft.CoreLibraries
         {
 #if NETFRAMEWORK || NETSTANDARD2_0
             if (EnvironmentHelper.IsPartiallyTrustedDomain)
-                return GetHashCodeOrdinalIgnoreCasePartiallyTrusted(s, offset, length, seed1, seed2, factor);
+                return GetHashCodeOrdinalIgnoreCaseCompatible(s, offset, length, seed1, seed2, factor);
 #endif
 
             uint hash1 = seed1;
@@ -1281,14 +1279,14 @@ namespace KGySoft.CoreLibraries
         }
 #endif
 
-#if NETFRAMEWORK || NETSTANDARD2_0
         [MethodImpl(MethodImpl.AggressiveInlining)]
-        private static int GetHashCodeOrdinalIgnoreCasePartiallyTrusted(string s, int offset, int length, uint seed1, uint seed2, uint factor)
+        private static int GetHashCodeOrdinalIgnoreCaseCompatible(string s, int offset, int length, uint seed1, uint seed2, uint factor)
         {
             uint hash1 = seed1;
             uint hash2 = seed2;
 
-            // The fallback implementation without using pointers. It always produces the same result as the pointer-using version on little-endian architectures.
+            // The fallback implementation without using pointers. Called in .NET Framework in partially trusted domains to avoid possible VerificationException,
+            // and from the non-randomized path on big-endian CPUs. Unlike in the GetHashCodeOrdinalIgnoreCase methods, we always use proper rotations here.
             int pos = offset;
             int end = pos + length - 4;
             while (pos <= end)
@@ -1297,13 +1295,12 @@ namespace KGySoft.CoreLibraries
                 uint pair2 = s[pos + 2] | ((uint)s[pos + 3] << 16);
                 if (!IsAsciiPair(pair1 | pair2))
                     goto NotAscii;
-                hash1 = (hash1.RotateOrShiftLeft(5) + hash1) ^ (pair1 | asciiPairToLowerMask);
-                hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ (pair2 | asciiPairToLowerMask);
+                hash1 = (hash1.RotateLeft(5) + hash1) ^ (pair1 | asciiPairToLowerMask);
+                hash2 = (hash2.RotateLeft(5) + hash2) ^ (pair2 | asciiPairToLowerMask);
                 pos += 4;
             }
 
-            // The last 1-3 chars. Note that unlike in the pointer overload, we are allowed to apply asciiCharToLowerMask instead of asciiPairToLowerMask for the last char,
-            // because in a partially trusted domain the null terminator-consuming optimized overload is never used.
+            // the last 1-3 chars
             switch (length & 3)
             {
                 case 3:
@@ -1311,8 +1308,11 @@ namespace KGySoft.CoreLibraries
                     uint last = s[pos + 2];
                     if (!IsAsciiPair(pair | last))
                         goto NotAscii;
-                    hash1 = (hash1.RotateOrShiftLeft(5) + hash1) ^ (pair | asciiPairToLowerMask);
-                    hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ (last | asciiCharToLowerMask);
+
+                    hash1 = (hash1.RotateLeft(5) + hash1) ^ (pair | asciiPairToLowerMask);
+                    
+                    // applying asciiPairToLowerMask instead of asciiCharToLowerMask to be compatible with the optimized overload that processes the null terminator
+                    hash2 = (hash2.RotateLeft(5) + hash2) ^ (last | asciiPairToLowerMask);
                     break;
 
                 case 2:
@@ -1320,7 +1320,7 @@ namespace KGySoft.CoreLibraries
                     if (!IsAsciiPair(pair))
                         goto NotAscii;
                     pair |= asciiPairToLowerMask;
-                    hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ pair;
+                    hash2 = (hash2.RotateLeft(5) + hash2) ^ pair;
                     hash2 ^= pair >> 16;
                     break;
 
@@ -1328,7 +1328,9 @@ namespace KGySoft.CoreLibraries
                     last = s[pos];
                     if (!IsAsciiPair(last))
                         goto NotAscii;
-                    hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ (last | asciiCharToLowerMask);
+
+                    // applying asciiPairToLowerMask instead of asciiCharToLowerMask to be compatible with the optimized overload that processes the null terminator
+                    hash2 = (hash2.RotateLeft(5) + hash2) ^ (last | asciiPairToLowerMask);
                     break;
 
                 case 0 when length > 0:
@@ -1339,9 +1341,8 @@ namespace KGySoft.CoreLibraries
             return (int)(hash1 + hash2 * factor);
 
         NotAscii:
-            return GetHashCodeOrdinalIgnoreCaseNotAsciiPartiallyTrusted(s, pos, end + 4 - pos, hash1, hash2, factor);
+            return GetHashCodeOrdinalIgnoreCaseNotAsciiCompatible(s, pos, end + 4 - pos, hash1, hash2, factor);
         }
-#endif
 
         private static unsafe int GetHashCodeOrdinalIgnoreCaseNotAscii(char* s, int length, uint hash1, uint hash2, uint factor)
         {
@@ -1384,10 +1385,10 @@ namespace KGySoft.CoreLibraries
             return (int)(hash1 + hash2 * factor);
         }
 
-#if NETFRAMEWORK || NETSTANDARD2_0
         [MethodImpl(MethodImpl.AggressiveInlining)]
-        private static int GetHashCodeOrdinalIgnoreCaseNotAsciiPartiallyTrusted(string s, int pos, int length, uint hash1, uint hash2, uint factor)
+        private static int GetHashCodeOrdinalIgnoreCaseNotAsciiCompatible(string s, int pos, int length, uint hash1, uint hash2, uint factor)
         {
+            // Unlike in GetHashCodeOrdinalIgnoreCaseNotAscii, we use full rotations here, because we may come from the non-randomized methods.
             Debug.Assert(length > 0);
             bool isOdd = true;
             bool takeLast = default;
@@ -1416,9 +1417,9 @@ namespace KGySoft.CoreLibraries
                 }
 
                 if (isOdd)
-                    hash1 = (hash1.RotateOrShiftLeft(5) + hash1) ^ value;
+                    hash1 = (hash1.RotateLeft(5) + hash1) ^ value;
                 else
-                    hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ value;
+                    hash2 = (hash2.RotateLeft(5) + hash2) ^ value;
                 isOdd = !isOdd;
             }
 
@@ -1428,7 +1429,6 @@ namespace KGySoft.CoreLibraries
                 hash2 ^= s[pos - 1].ToLowerOrdinal();
             return (int)(hash1 + hash2 * factor);
         }
-#endif
 
         private static bool IsAsciiPair(uint value) => (value & ~0x007F_007Fu) == 0;
 
@@ -1449,7 +1449,8 @@ namespace KGySoft.CoreLibraries
 #endif
             )
             {
-                return GetHashCodeOrdinalNonRandomizedCompatible(s, 0, s.Length);
+                return GetHashCodeOrdinalCompatible(s, 0, s.Length, StringSegmentOrdinalNonRandomizedComparer.Seed1,
+                    StringSegmentOrdinalNonRandomizedComparer.Seed2, StringSegmentOrdinalNonRandomizedComparer.Factor);
             }
 
             uint hash1 = StringSegmentOrdinalNonRandomizedComparer.Seed1;
@@ -1498,7 +1499,8 @@ namespace KGySoft.CoreLibraries
 #endif
                 )
             {
-                return GetHashCodeOrdinalNonRandomizedCompatible(s, offset, length);
+                return GetHashCodeOrdinalCompatible(s, offset, length, StringSegmentOrdinalNonRandomizedComparer.Seed1,
+                    StringSegmentOrdinalNonRandomizedComparer.Seed2, StringSegmentOrdinalNonRandomizedComparer.Factor);
             }
 
             uint hash1 = StringSegmentOrdinalNonRandomizedComparer.Seed1;
@@ -1538,47 +1540,6 @@ namespace KGySoft.CoreLibraries
                             break;
                     }
                 }
-            }
-
-            return (int)(hash1 + hash2 * StringSegmentOrdinalNonRandomizedComparer.Factor);
-        }
-
-        [MethodImpl(MethodImpl.AggressiveInlining)]
-        private static int GetHashCodeOrdinalNonRandomizedCompatible(string s, int offset, int length)
-        {
-            uint hash1 = StringSegmentOrdinalNonRandomizedComparer.Seed1;
-            uint hash2 = StringSegmentOrdinalNonRandomizedComparer.Seed2;
-
-            // The fallback implementation for any endianness without using pointers.
-            int pos = offset;
-            int end = pos + length - 4;
-            while (pos <= end)
-            {
-                hash1 = (hash1.RotateLeft(5) + hash1) ^ (s[pos] | ((uint)s[pos + 1] << 16));
-                hash2 = (hash2.RotateLeft(5) + hash2) ^ (s[pos + 2] | ((uint)s[pos + 3] << 16));
-                pos += 4;
-            }
-
-            switch (length & 3)
-            {
-                case 3:
-                    uint value1 = s[pos] | ((uint)s[pos + 1] << 16);
-                    hash1 = (hash1.RotateLeft(5) + hash1) ^ value1;
-                    hash2 = (hash2.RotateLeft(5) + hash2) ^ s[pos + 2];
-                    break;
-
-                case 2:
-                    hash2 = (hash2.RotateLeft(5) + hash2) ^ (s[pos] | ((uint)s[pos + 1] << 16));
-                    hash2 ^= s[pos + 1];
-                    break;
-
-                case 1:
-                    hash2 = (hash2.RotateLeft(5) + hash2) ^ s[pos];
-                    break;
-
-                case 0 when length > 0:
-                    hash2 ^= s[pos - 1];
-                    break;
             }
 
             return (int)(hash1 + hash2 * StringSegmentOrdinalNonRandomizedComparer.Factor);
@@ -1687,7 +1648,8 @@ namespace KGySoft.CoreLibraries
 #endif
             )
             {
-                return GetHashCodeOrdinalIgnoreCaseNonRandomizedCompatible(s, 0, s.Length);
+                return GetHashCodeOrdinalIgnoreCaseCompatible(s, 0, s.Length, StringSegmentOrdinalNonRandomizedComparer.Seed1,
+                    StringSegmentOrdinalNonRandomizedComparer.Seed2, StringSegmentOrdinalNonRandomizedComparer.Factor);
             }
 
             uint hash1 = StringSegmentOrdinalNonRandomizedComparer.Seed1;
@@ -1751,7 +1713,8 @@ namespace KGySoft.CoreLibraries
 #endif
             )
             {
-                return GetHashCodeOrdinalIgnoreCaseNonRandomizedCompatible(s, offset, length);
+                return GetHashCodeOrdinalIgnoreCaseCompatible(s, offset, length, StringSegmentOrdinalNonRandomizedComparer.Seed1,
+                    StringSegmentOrdinalNonRandomizedComparer.Seed2, StringSegmentOrdinalNonRandomizedComparer.Factor);
             }
 
             uint hash1 = StringSegmentOrdinalNonRandomizedComparer.Seed1;
@@ -1820,67 +1783,6 @@ namespace KGySoft.CoreLibraries
                     return GetHashCodeOrdinalIgnoreCaseNonRandomizedNotAscii((char*)pos, (int)(end + 4 - (char*)pos), hash1, hash2);
                 }
             }
-        }
-
-        [MethodImpl(MethodImpl.AggressiveInlining)]
-        private static int GetHashCodeOrdinalIgnoreCaseNonRandomizedCompatible(string s, int offset, int length)
-        {
-            uint hash1 = StringSegmentOrdinalNonRandomizedComparer.Seed1;
-            uint hash2 = StringSegmentOrdinalNonRandomizedComparer.Seed2;
-
-            // The fallback implementation for any endianness without using pointers. It is almost the same as GetHashCodeOrdinalIgnoreCasePartiallyTrusted,
-            // but with real rotation, and with using the asciiPairToLowerMask instead of asciiCharToLowerMask even for the last single character to remain
-            // in sync with the optimized version that may process the null terminator.
-            int pos = offset;
-            int end = pos + length - 4;
-            while (pos <= end)
-            {
-                uint pair1 = s[pos] | ((uint)s[pos + 1] << 16);
-                uint pair2 = s[pos + 2] | ((uint)s[pos + 3] << 16);
-                if (!IsAsciiPair(pair1 | pair2))
-                    goto NotAscii;
-
-                hash1 = (hash1.RotateLeft(5) + hash1) ^ (pair1 | asciiPairToLowerMask);
-                hash2 = (hash2.RotateLeft(5) + hash2) ^ (pair2 | asciiPairToLowerMask);
-                pos += 4;
-            }
-
-            switch (length & 3)
-            {
-                case 3:
-                    uint pair = s[pos] | ((uint)s[pos + 1] << 16);
-                    uint last = s[pos + 2];
-                    if (!IsAsciiPair(pair | last))
-                        goto NotAscii;
-                    hash1 = (hash1.RotateLeft(5) + hash1) ^ (pair | asciiPairToLowerMask);
-                    hash2 = (hash2.RotateLeft(5) + hash2) ^ (last | asciiPairToLowerMask);
-                    break;
-
-                case 2:
-                    pair = s[pos] | ((uint)s[pos + 1] << 16);
-                    if (!IsAsciiPair(pair))
-                        goto NotAscii;
-                    pair |= asciiPairToLowerMask;
-                    hash2 = (hash2.RotateLeft(5) + hash2) ^ pair;
-                    hash2 ^= pair >> 16;
-                    break;
-
-                case 1:
-                    last = s[pos];
-                    if (!IsAsciiPair(last))
-                        goto NotAscii;
-                    hash2 = (hash2.RotateLeft(5) + hash2) ^ (last | asciiPairToLowerMask);
-                    break;
-
-                case 0 when length > 0:
-                    hash2 ^= s[pos - 1] | asciiCharToLowerMask;
-                    break;
-            }
-
-            return (int)(hash1 + hash2 * StringSegmentOrdinalNonRandomizedComparer.Factor);
-
-        NotAscii:
-            return GetHashCodeOrdinalIgnoreCaseNonRandomizedNotAsciiCompatible(s, pos, end + 4 - pos, hash1, hash2);
         }
 
 #if NETCOREAPP2_1_OR_GREATER || NETSTANDARD2_1_OR_GREATER
@@ -2054,48 +1956,6 @@ namespace KGySoft.CoreLibraries
             // Applying the last non-surrogate single char to make sure that the last char affects the low 16 bits.
             if (takeLast)
                 hash2 ^= end[-1].ToLowerOrdinal();
-            return (int)(hash1 + hash2 * StringSegmentOrdinalNonRandomizedComparer.Factor);
-        }
-
-        private static int GetHashCodeOrdinalIgnoreCaseNonRandomizedNotAsciiCompatible(string s, int pos, int length, uint hash1, uint hash2)
-        {
-            Debug.Assert(length > 0);
-            bool isOdd = true;
-            bool takeLast = default;
-            int end = pos + length;
-            while (pos < end)
-            {
-                uint value;
-                takeLast = false;
-                char c = s[pos];
-                pos += 1;
-                char low;
-                if (Char.IsHighSurrogate(c) && pos < end && Char.IsLowSurrogate(low = s[pos]))
-                {
-                    pos += 1;
-                    value = c.ToLowerOrdinal(low);
-                }
-                else
-                {
-                    value = c.ToLowerOrdinal();
-                    if (pos < end && !Char.IsHighSurrogate(c = s[pos]))
-                    {
-                        pos += 1;
-                        value |= (uint)c.ToLowerOrdinal() << 16;
-                        takeLast = true;
-                    }
-                }
-
-                if (isOdd)
-                    hash1 = (hash1.RotateLeft(5) + hash1) ^ value;
-                else
-                    hash2 = (hash2.RotateLeft(5) + hash2) ^ value;
-                isOdd = !isOdd;
-            }
-
-            // Applying the last non-surrogate single char to make sure that the last char affects the low 16 bits.
-            if (takeLast)
-                hash2 ^= s[pos - 1].ToLowerOrdinal();
             return (int)(hash1 + hash2 * StringSegmentOrdinalNonRandomizedComparer.Factor);
         }
 
