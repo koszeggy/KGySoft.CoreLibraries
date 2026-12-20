@@ -58,20 +58,20 @@ namespace KGySoft.CoreLibraries.UnitTests.CoreLibraries
 
                 test.GetHashCodeNonRandomizedTest("", -68650148);
                 test.GetHashCodeNonRandomizedTest("A", -729295695);
-                test.GetHashCodeNonRandomizedTest("Ab", -180723929);
+                test.GetHashCodeNonRandomizedTest("Ab", 1188239941);
                 test.GetHashCodeNonRandomizedTest("Abc", -1658899514);
-                test.GetHashCodeNonRandomizedTest("Abc1", 751678753);
+                test.GetHashCodeNonRandomizedTest("Abc1", -1408498736);
                 test.GetHashCodeNonRandomizedTest("Abc12", 64571008);
                 test.GetHashCodeNonRandomizedTest("Some longer test text that contains non-Ascii characters. 🙂 :)", -1458084373);
 
                 test.GetHashCodeNonRandomizedIgnoreCaseTest("", -68650148);
                 test.GetHashCodeNonRandomizedIgnoreCaseTest("A", 1758161745);
-                test.GetHashCodeNonRandomizedIgnoreCaseTest("Ab", -900282233);
+                test.GetHashCodeNonRandomizedIgnoreCaseTest("Ab", 1907798245);
                 test.GetHashCodeNonRandomizedIgnoreCaseTest("Abc", 108999590);
-                test.GetHashCodeNonRandomizedIgnoreCaseTest("Abc1", 751678721);
+                test.GetHashCodeNonRandomizedIgnoreCaseTest("Abc1", -1408498768);
                 test.GetHashCodeNonRandomizedIgnoreCaseTest("Abc12", 1832470112);
                 test.GetHashCodeNonRandomizedIgnoreCaseTest("Some longer test text that contains non-Ascii characters. 🙂 :)", -26944523);
-                test.GetHashCodeNonRandomizedIgnoreCaseTest("Árvíztűrő tükörfúrógép", -1946193930);
+                test.GetHashCodeNonRandomizedIgnoreCaseTest("Árvíztűrő tükörfúrógép", 1291818438);
             }
         }
 #endif
@@ -220,9 +220,9 @@ namespace KGySoft.CoreLibraries.UnitTests.CoreLibraries
 
         [TestCase("", -68650148)]
         [TestCase("A", -729295695)]
-        [TestCase("Ab", -180723929)]
+        [TestCase("Ab", 1188239941)]
         [TestCase("Abc", -1658899514)]
-        [TestCase("Abc1", 751678753)]
+        [TestCase("Abc1", -1408498736)]
         [TestCase("Abc12", 64571008)]
         [TestCase("Some longer test text that contains non-Ascii characters. 🙂 :)", -1458084373)]
         public void GetHashCodeNonRandomizedTest(string s, int expectedHash)
@@ -247,18 +247,18 @@ namespace KGySoft.CoreLibraries.UnitTests.CoreLibraries
 
         [TestCase("", -68650148)]
         [TestCase("A", 1758161745)]
-        [TestCase("Ab", -900282233)]
+        [TestCase("Ab", 1907798245)]
         [TestCase("Abc", 108999590)]
-        [TestCase("Abc1", 751678721)]
+        [TestCase("Abc1", -1408498768)]
         [TestCase("Abc12", 1832470112)]
         [TestCase("Some longer test text that contains non-Ascii characters. 🙂 :)", -26944523)]
-        [TestCase("Árvíztűrő tükörfúrógép", -1946193930)]
+        [TestCase("Árvíztűrő tükörfúrógép", 1291818438)]
 #if NET5_0_OR_GREATER || !WINDOWS
-        [TestCase("Φοίνικες σὺν Κάδμῳ ἀπικόμενοι ἐσήγαγον διδασκάλια ἐς τοὺς Ἕλληνας καὶ δὴ καὶ γράμματα.", 1351446896)] // ICU considers σ, ς and Σ equal
+        [TestCase("Φοίνικες σὺν Κάδμῳ ἀπικόμενοι ἐσήγαγον διδασκάλια ἐς τοὺς Ἕλληνας καὶ δὴ καὶ γράμματα.", 488577962)] // ICU considers σ, ς and Σ equal
 #else
-        [TestCase("Φοίνικες σὺν Κάδμῳ ἀπικόμενοι ἐσήγαγον διδασκάλια ἐς τοὺς Ἕλληνας καὶ δὴ καὶ γράμματα.", -1380122602)] // NLS considers ς different from σ and Σ
+        [TestCase("Φοίνικες σὺν Κάδμῳ ἀπικόμενοι ἐσήγαγον διδασκάλια ἐς τοὺς Ἕλληνας καὶ δὴ καὶ γράμματα.", 179922108)] // NLS considers ς different from σ and Σ
 #endif
-        [TestCase("𐐔 and 𐐼 are non-BMP letters with cases.", -1234736366)]
+        [TestCase("𐐔 and 𐐼 are non-BMP letters with cases.", -658488692)]
         public void GetHashCodeNonRandomizedIgnoreCaseTest(string s, int expectedHash)
         {
             StringSegment segment = s;

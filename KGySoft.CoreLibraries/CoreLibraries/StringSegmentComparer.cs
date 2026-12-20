@@ -118,8 +118,8 @@ namespace KGySoft.CoreLibraries
 
             // Using AppDomain level (.NET Core: process level) random seeds for the ordinal comparer.
             // No need to use SecureRandom, as we generate fewer bytes for these fields here than the 128-bit securely generated seed of ThreadSafeRandom.Instance.
-            internal static uint Seed1 = (uint)HashHelper.GetNextPrime(ThreadSafeRandom.Instance.Next(3, HashHelper.MaxPrime + 1));
-            internal static uint Seed2 = (uint)HashHelper.GetNextPrime(ThreadSafeRandom.Instance.Next(3, HashHelper.MaxPrime + 1));
+            internal static uint Seed1 = ThreadSafeRandom.Instance.SampleUInt32();
+            internal static uint Seed2 = ThreadSafeRandom.Instance.SampleUInt32();
             internal static uint Factor = ThreadSafeRandom.Instance.SampleUInt32() | 1;
 
             #endregion
@@ -457,7 +457,7 @@ namespace KGySoft.CoreLibraries
 
             internal const int Seed1 = 13;
             internal const int Seed2 = 397;
-            internal const int Factor = 1_319_691_083; // happens to be a prime, but could be any odd number
+            internal const int Factor = 1_319_691_083;
 
             #endregion
 
@@ -796,7 +796,6 @@ namespace KGySoft.CoreLibraries
             uint hash1 = seed1;
             uint hash2 = seed2;
             int len = s.Length;
-            int rem = len;
 
             unsafe
             {
@@ -808,26 +807,26 @@ namespace KGySoft.CoreLibraries
 
                     // Processing 4 chars (2 dword items) in one iteration. If length is 4x + 3, we consume the null terminator, too.
                     uint* posDword = (uint*)ptrString;
-                    while (rem > 2)
+                    char* end = (char*)posDword + len - 2;
+                    while (posDword < end)
                     {
-                        rem -= 4;
                         hash1 = (hash1.RotateOrShiftLeft(5) + hash1) ^ posDword[0];
                         hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ posDword[1];
                         posDword += 2;
                     }
 
                     // Last 1 or 2 chars. If length is 4x + 1, we consume the null terminator, too.
-                    if (rem > 0)
+                    if ((len & 3) is 1 or 2)
                         hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ posDword[0];
 
                     // Making sure the last char affects the low 16 bits of the hash. It improves the quality of the hash for bitwise and hashing.
                     if (BitConverter.IsLittleEndian)
                     {
                         if ((len & 1) == 0 && len > 0)
-                            hash2 ^= ptrString[len - 1];
+                            hash2 ^= (uint)ptrString[len - 1] << 1;
                     }
-                    else if ((len & 1) != 0 && len > 0)
-                        hash2 ^= ptrString[len - 1];
+                    else if ((len & 1) != 0)
+                        hash2 ^= (uint)ptrString[len - 1] << 1;
                 }
             }
 
@@ -873,7 +872,7 @@ namespace KGySoft.CoreLibraries
                             {
                                 uint last = *(char*)(pos + 4);
                                 hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ (last << 16);
-                                hash2 ^= last;
+                                hash2 ^= last << 1;
                             }
 
                             break;
@@ -881,7 +880,7 @@ namespace KGySoft.CoreLibraries
                         case 2:
                             hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ pos[0].ReadUnaligned<uint>();
                             if (BitConverter.IsLittleEndian)
-                                hash2 ^= *(char*)(pos + 2);
+                                hash2 ^= (uint)*(char*)(pos + 2) << 1;
                             break;
                         
                         case 1:
@@ -891,13 +890,13 @@ namespace KGySoft.CoreLibraries
                             {
                                 uint last = *(char*)pos;
                                 hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ (last << 16);
-                                hash2 ^= last;
+                                hash2 ^= last << 1;
                             }
 
                             break;
 
                         case 0 when BitConverter.IsLittleEndian && length > 0:
-                            hash2 ^= *(char*)(pos - 2);
+                            hash2 ^= (uint)*(char*)(pos - 2) << 1;
                             break;
                     }
                 }
@@ -942,7 +941,7 @@ namespace KGySoft.CoreLibraries
                                 {
                                     uint last = *(char*)(pos + 4);
                                     hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ (last << 16);
-                                    hash2 ^= last;
+                                    hash2 ^= last << 1;
                                 }
 
                                 break;
@@ -950,7 +949,7 @@ namespace KGySoft.CoreLibraries
                             case 2:
                                 hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ pos[0].ReadUnaligned<uint>();
                                 if (BitConverter.IsLittleEndian)
-                                    hash2 ^= *(char*)(pos + 2);
+                                    hash2 ^= (uint)*(char*)(pos + 2) << 1;
                                 break;
 
                             case 1:
@@ -960,13 +959,13 @@ namespace KGySoft.CoreLibraries
                                 {
                                     uint last = *(char*)pos;
                                     hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ (last << 16);
-                                    hash2 ^= last;
+                                    hash2 ^= last << 1;
                                 }
 
                                 break;
 
                             case 0 when BitConverter.IsLittleEndian:
-                                hash2 ^= *(char*)(pos - 2);
+                                hash2 ^= (uint)*(char*)(pos - 2) << 1;
                                 break;
                         }
                     }
@@ -977,7 +976,6 @@ namespace KGySoft.CoreLibraries
         }
 #endif
 
-        [MethodImpl(MethodImpl.AggressiveInlining)]
         private static int GetHashCodeOrdinalCompatible(string s, int offset, int length, uint seed1, uint seed2, uint factor)
         {
             uint hash1 = seed1;
@@ -1004,7 +1002,7 @@ namespace KGySoft.CoreLibraries
 
                 case 2:
                     hash2 = (hash2.RotateLeft(5) + hash2) ^ (s[pos] | ((uint)s[pos + 1] << 16));
-                    hash2 ^= s[pos + 1];
+                    hash2 ^= (uint)s[pos + 1] << 1;
                     break;
 
                 case 1:
@@ -1012,7 +1010,7 @@ namespace KGySoft.CoreLibraries
                     break;
 
                 case 0 when length > 0:
-                    hash2 ^= s[pos - 1];
+                    hash2 ^= (uint)s[pos - 1] << 1;
                     break;
             }
 
@@ -1035,7 +1033,6 @@ namespace KGySoft.CoreLibraries
             uint hash1 = seed1;
             uint hash2 = seed2;
             int len = s.Length;
-            int rem = len;
 
             unsafe
             {
@@ -1047,21 +1044,21 @@ namespace KGySoft.CoreLibraries
 
                     // Processing 4 chars (2 dword items) in one iteration. If length is 4x + 3, we consume the null terminator, too.
                     uint* posDword = (uint*)ptrString;
-                    while (rem > 2)
+                    char* end = (char*)posDword + len - 2;
+                    while (posDword < end)
                     {
                         uint value1 = posDword[0];
                         uint value2 = posDword[1];
                         if (!IsAsciiPair(value1 | value2))
                             goto NotAscii;
 
-                        rem -= 4;
                         hash1 = (hash1.RotateOrShiftLeft(5) + hash1) ^ (value1 | asciiPairToLowerMask);
                         hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ (value2 | asciiPairToLowerMask);
                         posDword += 2;
                     }
 
                     // Last 1 or 2 chars. If length is 4x + 1, we consume the null terminator, too.
-                    if (rem > 0)
+                    if ((len & 3) is 1 or 2)
                     {
                         uint value = posDword[0];
                         if (!IsAsciiPair(value))
@@ -1075,15 +1072,15 @@ namespace KGySoft.CoreLibraries
                     if (BitConverter.IsLittleEndian)
                     {
                         if ((len & 1) == 0 && len > 0)
-                            hash2 ^= ptrString[len - 1] | asciiCharToLowerMask;
+                            hash2 ^= (ptrString[len - 1] | asciiCharToLowerMask) << 1;
                     }
-                    else if ((len & 1) != 0 && len > 0)
-                        hash2 ^= ptrString[len - 1] | asciiCharToLowerMask;
+                    else if ((len & 1) != 0)
+                        hash2 ^= (ptrString[len - 1] | asciiCharToLowerMask) << 1;
 
                     return (int)(hash1 + hash2 * factor);
 
                 NotAscii:
-                    return GetHashCodeOrdinalIgnoreCaseNotAscii((char*)posDword, rem, hash1, hash2, factor);
+                    return GetHashCodeOrdinalIgnoreCaseNotAscii((char*)posDword, (int)(end + 2 - (char*)posDword), hash1, hash2, factor);
                 }
             }
         }
@@ -1119,7 +1116,6 @@ namespace KGySoft.CoreLibraries
                         pos += 8;
                     }
 
-
                     // The last 1-3 chars. Though little and big endian architectures produce a different result
                     // for the same seeds and factor, we need to be compatible with the optimized version when the null terminator is also processed.
                     // Also, making sure that the last character makes a difference on the low 16 bits just like in the optimized version.
@@ -1139,7 +1135,7 @@ namespace KGySoft.CoreLibraries
                             else
                             {
                                 hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ ((last << 16) | asciiPairToLowerMask);
-                                hash2 ^= last | asciiCharToLowerMask;
+                                hash2 ^= (last | asciiCharToLowerMask) << 1;
                             }
 
                             break;
@@ -1152,7 +1148,7 @@ namespace KGySoft.CoreLibraries
                             pair |= asciiPairToLowerMask;
                             hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ pair;
                             if (BitConverter.IsLittleEndian)
-                                hash2 ^= pair >> 16;
+                                hash2 ^= pair >> 16 << 1;
                             break;
 
                         case 1:
@@ -1166,13 +1162,13 @@ namespace KGySoft.CoreLibraries
                             else
                             {
                                 hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ ((last << 16) | asciiPairToLowerMask);
-                                hash2 ^= last | asciiCharToLowerMask;
+                                hash2 ^= (last | asciiCharToLowerMask) << 1;
                             }
 
                             break;
 
                         case 0 when BitConverter.IsLittleEndian && length > 0:
-                            hash2 ^= *(char*)(pos - 2) | asciiCharToLowerMask;
+                            hash2 ^= (*(char*)(pos - 2) | asciiCharToLowerMask) << 1;
                             break;
                     }
 
@@ -1233,7 +1229,7 @@ namespace KGySoft.CoreLibraries
                             else
                             {
                                 hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ ((last << 16) | asciiPairToLowerMask);
-                                hash2 ^= last | asciiCharToLowerMask;
+                                hash2 ^= (last | asciiCharToLowerMask) << 1;
                             }
 
                             break;
@@ -1246,7 +1242,7 @@ namespace KGySoft.CoreLibraries
                             pair |= asciiPairToLowerMask;
                             hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ pair;
                             if (BitConverter.IsLittleEndian)
-                                hash2 ^= pair >> 16;
+                                hash2 ^= pair >> 16 << 1;
                             break;
 
                         case 1:
@@ -1260,13 +1256,13 @@ namespace KGySoft.CoreLibraries
                             else
                             {
                                 hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ ((last << 16) | asciiPairToLowerMask);
-                                hash2 ^= last | asciiCharToLowerMask;
+                                hash2 ^= (last | asciiCharToLowerMask) << 1;
                             }
 
                             break;
 
                         case 0 when BitConverter.IsLittleEndian:
-                            hash2 ^= *(char*)(pos - 2) | asciiCharToLowerMask;
+                            hash2 ^= (*(char*)(pos - 2) | asciiCharToLowerMask) << 1;
                             break;
                     }
 
@@ -1279,7 +1275,6 @@ namespace KGySoft.CoreLibraries
         }
 #endif
 
-        [MethodImpl(MethodImpl.AggressiveInlining)]
         private static int GetHashCodeOrdinalIgnoreCaseCompatible(string s, int offset, int length, uint seed1, uint seed2, uint factor)
         {
             uint hash1 = seed1;
@@ -1321,7 +1316,7 @@ namespace KGySoft.CoreLibraries
                         goto NotAscii;
                     pair |= asciiPairToLowerMask;
                     hash2 = (hash2.RotateLeft(5) + hash2) ^ pair;
-                    hash2 ^= pair >> 16;
+                    hash2 ^= pair >> 16 << 1;
                     break;
 
                 case 1:
@@ -1334,7 +1329,7 @@ namespace KGySoft.CoreLibraries
                     break;
 
                 case 0 when length > 0:
-                    hash2 ^= s[pos - 1] | asciiCharToLowerMask;
+                    hash2 ^= (s[pos - 1] | asciiCharToLowerMask) << 1;
                     break;
             }
 
@@ -1381,11 +1376,10 @@ namespace KGySoft.CoreLibraries
 
             // Applying the last non-surrogate single char to make sure that the last char affects the low 16 bits.
             if (takeLast)
-                hash2 ^= end[-1].ToLowerOrdinal();
+                hash2 ^= (uint)end[-1].ToLowerOrdinal() << 1;
             return (int)(hash1 + hash2 * factor);
         }
 
-        [MethodImpl(MethodImpl.AggressiveInlining)]
         private static int GetHashCodeOrdinalIgnoreCaseNotAsciiCompatible(string s, int pos, int length, uint hash1, uint hash2, uint factor)
         {
             // Unlike in GetHashCodeOrdinalIgnoreCaseNotAscii, we use full rotations here, because we may come from the non-randomized methods.
@@ -1426,7 +1420,7 @@ namespace KGySoft.CoreLibraries
             // Applying the last non-surrogate char to make sure that the last char affects the low 16 bits.
             // Unlike for the case-sensitive hash code, we always do this for the last char here, because we don't know how many characters Advance processed.
             if (takeLast)
-                hash2 ^= s[pos - 1].ToLowerOrdinal();
+                hash2 ^= (uint)s[pos - 1].ToLowerOrdinal() << 1;
             return (int)(hash1 + hash2 * factor);
         }
 
@@ -1456,7 +1450,6 @@ namespace KGySoft.CoreLibraries
             uint hash1 = StringSegmentOrdinalNonRandomizedComparer.Seed1;
             uint hash2 = StringSegmentOrdinalNonRandomizedComparer.Seed2;
             int len = s.Length;
-            int rem = len;
 
             unsafe
             {
@@ -1468,21 +1461,21 @@ namespace KGySoft.CoreLibraries
 
                     // Processing 4 chars (2 dword items) in one iteration.
                     uint* posDword = (uint*)ptrString;
-                    while (rem > 2)
+                    char* end = (char*)posDword + len - 2;
+                    while (posDword < end)
                     {
                         // Note: unlike in the randomized case, we perform a real rotate on all platforms to ensure the same result.
-                        rem -= 4;
                         hash1 = (hash1.RotateLeft(5) + hash1) ^ posDword[0];
                         hash2 = (hash2.RotateLeft(5) + hash2) ^ posDword[1];
                         posDword += 2;
                     }
 
-                    if (rem > 0)
+                    if ((len & 3) is 1 or 2)
                         hash2 = (hash2.RotateLeft(5) + hash2) ^ posDword[0];
 
                     // Making sure the last char affects the low 16 bits of the hash. It improves the quality of the hash for bitwise and hashing.
                     if ((len & 1) == 0 && len > 0)
-                        hash2 ^= ptrString[len - 1];
+                        hash2 ^= (uint)ptrString[len - 1] << 1;
                 }
             }
 
@@ -1528,7 +1521,7 @@ namespace KGySoft.CoreLibraries
 
                         case 2:
                             hash2 = (hash2.RotateLeft(5) + hash2) ^ pos[0].ReadUnaligned<uint>();
-                            hash2 ^= *(char*)(pos + 2);
+                            hash2 ^= (uint)*(char*)(pos + 2) << 1;
                             break;
 
                         case 1:
@@ -1536,7 +1529,7 @@ namespace KGySoft.CoreLibraries
                             break;
 
                         case 0 when length > 0:
-                            hash2 ^= *(char*)(pos - 2);
+                            hash2 ^= (uint)*(char*)(pos - 2) << 1;
                             break;
                     }
                 }
@@ -1578,13 +1571,13 @@ namespace KGySoft.CoreLibraries
                                     break;
                                 case 2:
                                     hash2 = (hash2.RotateLeft(5) + hash2) ^ pos[0].ReadUnaligned<uint>();
-                                    hash2 ^= *(char*)(pos + 2);
+                                    hash2 ^= (uint)*(char*)(pos + 2) << 1;
                                     break;
                                 case 1:
                                     hash2 = (hash2.RotateLeft(5) + hash2) ^ *(char*)pos;
                                     break;
                                 case 0:
-                                    hash2 ^= *(char*)(pos - 2);
+                                    hash2 ^= (uint)*(char*)(pos - 2) << 1;
                                     break;
 
                             }
@@ -1614,7 +1607,7 @@ namespace KGySoft.CoreLibraries
 
                     case 2:
                         hash2 = (hash2.RotateLeft(5) + hash2) ^ (s[pos] | ((uint)s[pos + 1] << 16));
-                        hash2 ^= s[pos + 1];
+                        hash2 ^= (uint)s[pos + 1] << 1;
                         break;
 
                     case 1:
@@ -1622,7 +1615,7 @@ namespace KGySoft.CoreLibraries
                         break;
 
                     case 0 when s.Length > 0:
-                        hash2 ^= s[pos - 1];
+                        hash2 ^= (uint)s[pos - 1] << 1;
                         break;
 
                 }
@@ -1655,7 +1648,6 @@ namespace KGySoft.CoreLibraries
             uint hash1 = StringSegmentOrdinalNonRandomizedComparer.Seed1;
             uint hash2 = StringSegmentOrdinalNonRandomizedComparer.Seed2;
             int len = s.Length;
-            int rem = len;
 
             unsafe
             {
@@ -1667,7 +1659,8 @@ namespace KGySoft.CoreLibraries
 
                     // Processing 4 chars (2 dword items) in one iteration. If length is 4x + 3, we consume the null terminator, too.
                     uint* posDword = (uint*)ptrString;
-                    while (rem > 2)
+                    char* end = (char*)posDword + len - 2;
+                    while (posDword < end)
                     {
                         uint value1 = posDword[0];
                         uint value2 = posDword[1];
@@ -1675,14 +1668,13 @@ namespace KGySoft.CoreLibraries
                             goto NotAscii;
 
                         // Note: unlike in the randomized case, we perform a real rotate on all platforms to ensure the same result.
-                        rem -= 4;
                         hash1 = (hash1.RotateLeft(5) + hash1) ^ (value1 | asciiPairToLowerMask);
                         hash2 = (hash2.RotateLeft(5) + hash2) ^ (value2 | asciiPairToLowerMask);
                         posDword += 2;
                     }
 
                     // Last 1 or 2 chars. If length is 4x + 1, we consume the null terminator, too.
-                    if (rem > 0)
+                    if ((len & 3) is 1 or 2)
                     {
                         uint value = posDword[0];
                         if (!IsAsciiPair(value))
@@ -1694,12 +1686,12 @@ namespace KGySoft.CoreLibraries
 
                     // Making sure the last char affects the low 16 bits of the hash. It improves the quality of the hash for bitwise AND hashing.
                     if ((len & 1) == 0 && len > 0)
-                        hash2 ^= ptrString[len - 1] | asciiCharToLowerMask;
+                        hash2 ^= (ptrString[len - 1] | asciiCharToLowerMask) << 1;
 
                     return (int)(hash1 + hash2 * StringSegmentOrdinalNonRandomizedComparer.Factor);
 
                 NotAscii:
-                    return GetHashCodeOrdinalIgnoreCaseNonRandomizedNotAscii((char*)posDword, rem, hash1, hash2);
+                    return GetHashCodeOrdinalIgnoreCaseNonRandomizedNotAscii((char*)posDword, (int)(end + 2 - (char*)posDword), hash1, hash2);
                 }
             }
         }
@@ -1760,7 +1752,7 @@ namespace KGySoft.CoreLibraries
 
                             pair |= asciiPairToLowerMask;
                             hash2 = (hash2.RotateLeft(5) + hash2) ^ pair;
-                            hash2 ^= pair >> 16;
+                            hash2 ^= pair >> 16 << 1;
                             break;
 
                         case 1:
@@ -1773,7 +1765,7 @@ namespace KGySoft.CoreLibraries
                             break;
 
                         case 0 when length > 0:
-                            hash2 ^= *(char*)(pos - 2) | asciiCharToLowerMask;
+                            hash2 ^= (*(char*)(pos - 2) | asciiCharToLowerMask) << 1;
                             break;
                     }
 
@@ -1834,7 +1826,7 @@ namespace KGySoft.CoreLibraries
 
                                 pair |= asciiPairToLowerMask;
                                 hash2 = (hash2.RotateLeft(5) + hash2) ^ pair;
-                                hash2 ^= pair >> 16;
+                                hash2 ^= pair >> 16 << 1;
                                 break;
 
                             case 1:
@@ -1847,7 +1839,7 @@ namespace KGySoft.CoreLibraries
                                 break;
 
                             case 0:
-                                hash2 ^= *(char*)(pos - 2) | asciiCharToLowerMask;
+                                hash2 ^= (*(char*)(pos - 2) | asciiCharToLowerMask) << 1;
                                 break;
                         }
 
@@ -1891,7 +1883,7 @@ namespace KGySoft.CoreLibraries
                             goto NotAscii;
                         pair |= asciiPairToLowerMask;
                         hash2 = (hash2.RotateLeft(5) + hash2) ^ pair;
-                        hash2 ^= pair >> 16;
+                        hash2 ^= pair >> 16 << 1;
                         break;
 
                     case 1:
@@ -1902,7 +1894,7 @@ namespace KGySoft.CoreLibraries
                         break;
 
                     case 0 when s.Length > 0:
-                        hash2 ^= s[pos - 1] | asciiCharToLowerMask;
+                        hash2 ^= (s[pos - 1] | asciiCharToLowerMask) << 1;
                         break;
                 }
 
@@ -1955,7 +1947,7 @@ namespace KGySoft.CoreLibraries
 
             // Applying the last non-surrogate single char to make sure that the last char affects the low 16 bits.
             if (takeLast)
-                hash2 ^= end[-1].ToLowerOrdinal();
+                hash2 ^= (uint)end[-1].ToLowerOrdinal() << 1;
             return (int)(hash1 + hash2 * StringSegmentOrdinalNonRandomizedComparer.Factor);
         }
 

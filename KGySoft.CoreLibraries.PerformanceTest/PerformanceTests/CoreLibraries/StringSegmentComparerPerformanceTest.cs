@@ -296,114 +296,6 @@ namespace KGySoft.CoreLibraries.PerformanceTests.CoreLibraries
         }
 
         [MethodImpl(MethodImpl.AggressiveInlining)]
-        private static int GetHashCodeOrdinalIgnoreCase_1_Compatible(string s, int offset, int length, uint seed1, uint seed2, uint factor)
-        {
-            s = s.ToUpperInvariant();
-            uint hash1 = seed1;
-            uint hash2 = seed2;
-
-            // The fallback implementation without using pointers. It always produces the same result as the pointer-using version on little-endian architectures.
-            // Though it could be any custom algorithm, it ended up very similar to GetHashCodeOrdinalNonRandomizedCompatible (except that it does not demand real rotations),
-            // as this is actually still faster than processing a single character in one iteration.
-            int pos = offset;
-            int end = pos + length - 4;
-            while (pos <= end)
-            {
-                hash1 = (hash1.RotateOrShiftLeft(5) + hash1) ^ (s[pos] | ((uint)s[pos + 1] << 16));
-                hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ (s[pos + 2] | ((uint)s[pos + 3] << 16));
-                pos += 4;
-            }
-
-            switch (length & 3)
-            {
-                case 3:
-                    uint value1 = s[pos] | ((uint)s[pos + 1] << 16);
-                    hash1 = (hash1.RotateOrShiftLeft(5) + hash1) ^ value1;
-                    hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ s[pos + 2];
-                    break;
-
-                case 2:
-                    hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ (s[pos] | ((uint)s[pos + 1] << 16));
-                    hash2 ^= s[pos + 1];
-                    break;
-
-                case 1:
-                    hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ s[pos];
-                    break;
-
-                case 0 when length > 0:
-                    hash2 ^= s[pos - 1];
-                    break;
-            }
-
-            return (int)(hash1 + hash2 * factor);
-        }
-
-        [MethodImpl(MethodImpl.AggressiveInlining)]
-        private static int GetHashCodeOrdinalIgnoreCase_2_CompatibleAsciiOpt(string s, int offset, int length, uint seed1, uint seed2, uint factor)
-        {
-            static bool IsAscii(uint value) => (value & ~0x007F_007Fu) == 0;
-            static char ToLowerAscii(char c) => (uint)(c - 'A') <= (uint)(c - 'Z') ? (char)(c | 0x20) : c;
-
-            const uint asciiPairToLowerMask = 0x0020_0020u;
-            const uint asciiCharToLowerMask = 0x0020u;
-            uint hash1 = seed1;
-            uint hash2 = seed2;
-
-            // The fallback implementation without using pointers. It always produces the same result as the pointer-using version on little-endian architectures.
-            // Though it could be any custom algorithm, it ended up very similar to GetHashCodeOrdinalNonRandomizedCompatible (except that it does not demand real rotations),
-            // as this is actually still faster than processing a single character in one iteration.
-            int pos = offset;
-            int end = pos + length - 4;
-            while (pos <= end)
-            {
-                uint pair1 = s[pos] | ((uint)s[pos + 1] << 16);
-                uint pair2 = s[pos + 2] | ((uint)s[pos + 3] << 16);
-                if (!IsAscii(pair1 | pair2))
-                    goto NotAscii;
-                hash1 = (hash1.RotateOrShiftLeft(5) + hash1) ^ (pair1 | asciiPairToLowerMask);
-                hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ (pair2 | asciiPairToLowerMask);
-                pos += 4;
-            }
-
-            switch (length & 3)
-            {
-                case 3:
-                    uint pair1 = s[pos] | ((uint)s[pos + 1] << 16);
-                    uint pair2 = s[pos + 2];
-                    if (!IsAscii(pair1 | pair2))
-                        goto NotAscii;
-                    hash1 = (hash1.RotateOrShiftLeft(5) + hash1) ^ (pair1 | asciiPairToLowerMask);
-                    hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ (pair2 | asciiCharToLowerMask);
-                    break;
-
-                case 2:
-                    pair1 = s[pos] | ((uint)s[pos + 1] << 16);
-                    if (!IsAscii(pair1))
-                        goto NotAscii;
-                    hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ (pair1 | asciiPairToLowerMask);
-                    hash2 ^= ToLowerAscii(s[pos + 1]);
-                    break;
-
-                case 1:
-                    pair1 = s[pos];
-                    if (!IsAscii(pair1))
-                        goto NotAscii;
-                    hash2 = (hash2.RotateOrShiftLeft(5) + hash2) ^ (pair1 | asciiCharToLowerMask);
-                    break;
-
-                case 0 when length > 0:
-                    hash2 ^= ToLowerAscii(s[pos - 1]);
-                    break;
-            }
-
-            return (int)(hash1 + hash2 * factor);
-
-        NotAscii:
-            return GetHashCodeOrdinalIgnoreCaseSlow_4_AdvancingSimple(s, pos, length - pos, hash1, hash2, factor);
-        }
-
-        [MethodImpl(MethodImpl.AggressiveInlining)]
         private static int GetHashCodeOrdinalIgnoreCaseSlow_1_Simple(string s, int pos, int length, uint hash1, uint hash2, uint factor)
         {
             bool isOdd = true;
@@ -830,13 +722,13 @@ namespace KGySoft.CoreLibraries.PerformanceTests.CoreLibraries
         //[TestCase("Abc 1")]
         //[TestCase("Abc 2")]
         //[TestCase("Abc 3")]
-        //[TestCase("Some longer test text that exceeds 32 characters.")]
+        [TestCase("Some longer test text that exceeds 32 characters.")]
         //[TestCase("Some longer test text that exceeds 32 characters!")]
         //[TestCase("Some longer test text that exceeds 32 characters?")]
-        [TestCase("Some longer test text that exceeds 32 characters🙂")]
-        [TestCase("🙂Some longer test text that exceeds 32 characters")]
+        //[TestCase("Some longer test text that exceeds 32 characters🙂")]
+        //[TestCase("🙂Some longer test text that exceeds 32 characters")]
         [TestCase("Árvíztűrő tükörfúrógép")]
-        [TestCase("Φοίνικες σὺν Κάδμῳ ἀπικόμενοι ἐσήγαγον διδασκάλια ἐς τοὺς Ἕλληνας καὶ δὴ καὶ γράμματα.")]
+        //[TestCase("Φοίνικες σὺν Κάδμῳ ἀπικόμενοι ἐσήγαγον διδασκάλια ἐς τοὺς Ἕλληνας καὶ δὴ καὶ γράμματα.")]
         //[TestCase("𐐔")]
         //[TestCase("𐐼")]
         //[TestCase("𐐔 and 𐐼 are non-BMP letters with cases.")]
@@ -858,12 +750,6 @@ namespace KGySoft.CoreLibraries.PerformanceTests.CoreLibraries
             Console.WriteLine($"Old:        {hash = GetHashCodeOrdinalIgnoreCaseNonRandomized_0_Old(s):X8}");
             //Assert.AreEqual(hash, GetHashCodeOrdinalIgnoreCaseNonRandomized_0_Old(s.ToLowerInvariant()));
             //Assert.AreEqual(hash, GetHashCodeOrdinalIgnoreCaseNonRandomized_0_Old(s.ToUpperInvariant()));
-            Console.WriteLine($"Compatible:  {hash = GetHashCodeOrdinalIgnoreCase_1_Compatible(s, 0, s.Length, seed1, seed2, factor):X8}");
-            Assert.AreEqual(hash, GetHashCodeOrdinalIgnoreCase_1_Compatible(s.ToLowerInvariant(), 0, s.Length, seed1, seed2, factor));
-            Assert.AreEqual(hash, GetHashCodeOrdinalIgnoreCase_1_Compatible(s.ToUpperInvariant(), 0, s.Length, seed1, seed2, factor));
-            Console.WriteLine($"Compatible Opt:  {hash = GetHashCodeOrdinalIgnoreCase_2_CompatibleAsciiOpt(s, 0, s.Length, seed1, seed2, factor):X8}");
-            Assert.AreEqual(hash, GetHashCodeOrdinalIgnoreCase_2_CompatibleAsciiOpt(s.ToLowerInvariant(), 0, s.Length, seed1, seed2, factor));
-            Assert.AreEqual(hash, GetHashCodeOrdinalIgnoreCase_2_CompatibleAsciiOpt(s.ToUpperInvariant(), 0, s.Length, seed1, seed2, factor));
             Console.WriteLine($"Slow 1:        {hash = GetHashCodeOrdinalIgnoreCaseSlow_1_Simple(s, 0, s.Length, seed1, seed2, factor):X8}");
             Assert.AreEqual(hash, GetHashCodeOrdinalIgnoreCaseSlow_1_Simple(s.ToLowerInvariant(), 0, s.Length, seed1, seed2, factor));
             Assert.AreEqual(hash, GetHashCodeOrdinalIgnoreCaseSlow_1_Simple(s.ToUpperInvariant(), 0, s.Length, seed1, seed2, factor));
@@ -893,15 +779,12 @@ namespace KGySoft.CoreLibraries.PerformanceTests.CoreLibraries
                 Iterations = 10_000_000,
                 Repeat = 3
             }
-                //.AddCase(s.GetHashCode, "String.GetHashCode")
+                .AddCase(() => GetHashCodeOrdinalIgnoreCaseNonRandomized_0_Old(s), nameof(GetHashCodeOrdinalIgnoreCaseNonRandomized_0_Old))
 #if NETCOREAPP
                 .AddCase(() => s.GetHashCode(StringComparison.OrdinalIgnoreCase), "String.GetHashCode(OrdinalIgnoreCase)")
-#else
-                .AddCase(() => StringComparer.OrdinalIgnoreCase.GetHashCode(s), "StringComparer.OrdinalIgnoreCase.GetHashCode")
 #endif
-                .AddCase(() => GetHashCodeOrdinalIgnoreCaseNonRandomized_0_Old(s), nameof(GetHashCodeOrdinalIgnoreCaseNonRandomized_0_Old))
-                .AddCase(() => GetHashCodeOrdinalIgnoreCase_1_Compatible(s, 0, s.Length, seed1, seed2, factor), nameof(GetHashCodeOrdinalIgnoreCase_1_Compatible))
-                .AddCase(() => GetHashCodeOrdinalIgnoreCase_2_CompatibleAsciiOpt(s, 0, s.Length, seed1, seed2, factor), nameof(GetHashCodeOrdinalIgnoreCase_2_CompatibleAsciiOpt))
+                .AddCase(() => StringComparer.OrdinalIgnoreCase.GetHashCode(s), "StringComparer.OrdinalIgnoreCase.GetHashCode")
+                .AddCase(() => StringSegmentComparer.OrdinalIgnoreCase.GetHashCode(s), "StringSegmentComparer.OrdinalIgnoreCase.GetHashCode")
                 .AddCase(() => StringSegmentComparer.GetHashCodeOrdinalIgnoreCase(s), $"{nameof(StringSegmentComparer.GetHashCodeOrdinalIgnoreCase)} optimized")
                 .AddCase(() => StringSegmentComparer.GetHashCodeOrdinalIgnoreCase(s, 0, s.Length), $"{nameof(StringSegmentComparer.GetHashCodeOrdinalIgnoreCase)} section")
                 //.AddCase(() => GetHashCodeOrdinalIgnoreCaseSlow_1_Simple(s, 0, s.Length, seed1, seed2, factor), nameof(GetHashCodeOrdinalIgnoreCaseSlow_1_Simple))
@@ -917,50 +800,96 @@ namespace KGySoft.CoreLibraries.PerformanceTests.CoreLibraries
 
             test.DoTest().DumpResults(Console.Out);
 
-            // ==[GetHashCodeOrdinalTest: Árvíztűrő tükörfúrógép (.NET Core 11.0.0) Results]================================================
+            // ==[GetHashCodeOrdinalTest: Some longer test text that exceeds 32 characters. (.NET Core 11.0.1) Results]================================================
             // Iterations: 10,000,000
             // Warming up: Yes
             // Test cases: 7
             // Repeats: 3
             // Calling GC.Collect: Yes
             // Forced CPU Affinity: No
-            // Cases are sorted by time(quickest first)
+            // Cases are sorted by time (quickest first)
             // --------------------------------------------------
-            // 1.GetHashCodeOrdinalIgnoreCase optimized: average time: 226.19 ms
-            //   #1         224.72 ms
-            //   #2         224.39 ms   <---- Best
-            //   #3         229.48 ms   <---- Worst
-            //   Worst - Best difference: 5.09 ms(2.27 %)
-            // 2.GetHashCodeOrdinalIgnoreCase section: average time: 237.88 ms(+11.69 ms / 105.17 %)
-            //   #1         238.94 ms
-            //   #2         239.72 ms   <---- Worst
-            //   #3         234.99 ms   <---- Best
-            //   Worst - Best difference: 4.73 ms(2.01 %)
-            // 3.GetHashCodeOrdinalIgnoreCase_2_CompatibleAsciiOpt: average time: 254.99 ms(+28.80 ms / 112.73 %)
-            //   #1         257.47 ms   <---- Worst
-            //   #2         254.47 ms
-            //   #3         253.03 ms   <---- Best
-            //   Worst - Best difference: 4.45 ms(1.76 %)
-            // 4.System.NonRandomizedStringEqualityComparer: average time: 357.48 ms(+131.29 ms / 158.04 %)
-            //   #1         359.63 ms   <---- Worst
-            //   #2         359.22 ms
-            //   #3         353.59 ms   <---- Best
-            //   Worst - Best difference: 6.05 ms(1.71 %)
-            // 5.String.GetHashCode(OrdinalIgnoreCase): average time: 454.41 ms(+228.22 ms / 200.90 %)
-            //   #1         457.93 ms   <---- Worst
-            //   #2         450.04 ms   <---- Best
-            //   #3         455.27 ms
-            //   Worst - Best difference: 7.89 ms(1.75 %)
-            // 6.GetHashCodeOrdinalIgnoreCaseNonRandomized_0_Old: average time: 722.90 ms(+496.71 ms / 319.60 %)
-            //   #1         717.61 ms   <---- Best
-            //   #2         724.19 ms
-            //   #3         726.92 ms   <---- Worst
-            //   Worst - Best difference: 9.31 ms(1.30 %)
-            // 7.GetHashCodeOrdinalIgnoreCase_1_Compatible: average time: 1,002.23 ms(+776.04 ms / 443.09 %)
-            //   #1         992.80 ms   <---- Best
-            //   #2       1,009.33 ms   <---- Worst
-            //   #3       1,004.56 ms
-            //   Worst - Best difference: 16.53 ms(1.67 %)
+            // 1. GetHashCodeOrdinalIgnoreCase optimized: average time: 99.04 ms
+            //   #1          99.27 ms
+            //   #2          99.42 ms   <---- Worst
+            //   #3          98.43 ms   <---- Best
+            //   Worst-Best difference: 0.99 ms (1.01%)
+            // 2. GetHashCodeOrdinalIgnoreCase section: average time: 100.37 ms (+1.33 ms / 101.34%)
+            //   #1         100.14 ms
+            //   #2          98.00 ms   <---- Best
+            //   #3         102.96 ms   <---- Worst
+            //   Worst-Best difference: 4.95 ms (5.05%)
+            // 3. StringSegmentComparer.OrdinalIgnoreCase.GetHashCode: average time: 101.77 ms (+2.73 ms / 102.76%)
+            //   #1         100.03 ms   <---- Best
+            //   #2         102.33 ms
+            //   #3         102.97 ms   <---- Worst
+            //   Worst-Best difference: 2.94 ms (2.94%)
+            // 4. System.NonRandomizedStringEqualityComparer: average time: 184.35 ms (+85.32 ms / 186.15%)
+            //   #1         184.70 ms
+            //   #2         185.62 ms   <---- Worst
+            //   #3         182.74 ms   <---- Best
+            //   Worst-Best difference: 2.87 ms (1.57%)
+            // 5. StringComparer.OrdinalIgnoreCase.GetHashCode: average time: 288.52 ms (+189.48 ms / 291.32%)
+            //   #1         285.76 ms   <---- Best
+            //   #2         289.41 ms
+            //   #3         290.37 ms   <---- Worst
+            //   Worst-Best difference: 4.62 ms (1.62%)
+            // 6. String.GetHashCode(OrdinalIgnoreCase): average time: 291.88 ms (+192.85 ms / 294.72%)
+            //   #1         291.92 ms
+            //   #2         290.27 ms   <---- Best
+            //   #3         293.46 ms   <---- Worst
+            //   Worst-Best difference: 3.19 ms (1.10%)
+            // 7. GetHashCodeOrdinalIgnoreCaseNonRandomized_0_Old: average time: 311.49 ms (+212.46 ms / 314.52%)
+            //   #1         313.03 ms
+            //   #2         308.08 ms   <---- Best
+            //   #3         313.37 ms   <---- Worst
+            //   Worst-Best difference: 5.29 ms (1.72%)
+            // 
+
+            // ==[GetHashCodeOrdinalTest: Árvíztűrő tükörfúrógép (.NET Core 11.0.1) Results]================================================
+            // Iterations: 10,000,000
+            // Warming up: Yes
+            // Test cases: 7
+            // Repeats: 3
+            // Calling GC.Collect: Yes
+            // Forced CPU Affinity: No
+            // Cases are sorted by time (quickest first)
+            // --------------------------------------------------
+            // 1. GetHashCodeOrdinalIgnoreCase optimized: average time: 189.04 ms
+            //   #1         189.44 ms   <---- Worst
+            //   #2         188.43 ms   <---- Best
+            //   #3         189.26 ms
+            //   Worst-Best difference: 1.01 ms (0.54%)
+            // 2. GetHashCodeOrdinalIgnoreCase section: average time: 191.20 ms (+2.16 ms / 101.14%)
+            //   #1         193.54 ms   <---- Worst
+            //   #2         189.37 ms   <---- Best
+            //   #3         190.70 ms
+            //   Worst-Best difference: 4.17 ms (2.20%)
+            // 3. StringSegmentComparer.OrdinalIgnoreCase.GetHashCode: average time: 193.40 ms (+4.36 ms / 102.31%)
+            //   #1         191.21 ms   <---- Best
+            //   #2         195.08 ms   <---- Worst
+            //   #3         193.91 ms
+            //   Worst-Best difference: 3.87 ms (2.02%)
+            // 4. System.NonRandomizedStringEqualityComparer: average time: 228.27 ms (+39.23 ms / 120.75%)
+            //   #1         228.38 ms
+            //   #2         226.89 ms   <---- Best
+            //   #3         229.56 ms   <---- Worst
+            //   Worst-Best difference: 2.67 ms (1.18%)
+            // 5. String.GetHashCode(OrdinalIgnoreCase): average time: 262.30 ms (+73.26 ms / 138.76%)
+            //   #1         264.22 ms   <---- Worst
+            //   #2         260.74 ms   <---- Best
+            //   #3         261.95 ms
+            //   Worst-Best difference: 3.48 ms (1.34%)
+            // 6. StringComparer.OrdinalIgnoreCase.GetHashCode: average time: 263.62 ms (+74.58 ms / 139.45%)
+            //   #1         265.82 ms   <---- Worst
+            //   #2         261.11 ms   <---- Best
+            //   #3         263.93 ms
+            //   Worst-Best difference: 4.71 ms (1.80%)
+            // 7. GetHashCodeOrdinalIgnoreCaseNonRandomized_0_Old: average time: 989.69 ms (+800.65 ms / 523.53%)
+            //   #1         985.79 ms   <---- Best
+            //   #2         992.59 ms   <---- Worst
+            //   #3         990.69 ms
+            //   Worst-Best difference: 6.79 ms (0.69%)
         }
 
         [TestCase("1")]
