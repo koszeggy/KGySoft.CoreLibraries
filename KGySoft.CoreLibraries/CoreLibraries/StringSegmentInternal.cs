@@ -75,16 +75,10 @@ namespace KGySoft.CoreLibraries
                 return true;
 
 #if NETCOREAPP2_1_OR_GREATER || NETSTANDARD2_1_OR_GREATER
-            if (Length >= 20)
-                return String.Compare(String, Offset, other.String, other.Offset, Length, StringComparison.Ordinal) == 0;
+            return String.AsSpan(Offset, Length).SequenceEqual(other.String.AsSpan(other.Offset, Length));
+#else
+            return String.CompareOrdinal(String, Offset, other.String, other.Offset, Length) == 0;
 #endif
-            for (int i = 0; i < Length; i++)
-            {
-                if (this[i] != other[i])
-                    return false;
-            }
-
-            return true;
         }
 
         public override bool Equals(object? obj) => obj is StringSegmentInternal other && Equals(other);
@@ -342,16 +336,10 @@ namespace KGySoft.CoreLibraries
                 return true;
 
 #if NETCOREAPP2_1_OR_GREATER || NETSTANDARD2_1_OR_GREATER
-            if (Length >= 20)
-                return String.Compare(String, Offset, other, 0, Length, StringComparison.Ordinal) == 0;
+            return String.AsSpan(Offset, Length).SequenceEqual(other.AsSpan());
+#else
+            return String.CompareOrdinal(String, Offset, other, 0, Length) == 0;
 #endif
-            for (int i = 0; i < Length; i++)
-            {
-                if (this[i] != other[i])
-                    return false;
-            }
-
-            return true;
         }
 
         internal bool EqualsOrdinalIgnoreCase(string other)
@@ -362,19 +350,11 @@ namespace KGySoft.CoreLibraries
             if (ReferenceEquals(String, other) && Offset == 0)
                 return true;
 
-            if (String.Length == other.Length)
-                return String.Equals(String, other, StringComparison.OrdinalIgnoreCase);
-
-#if NETFRAMEWORK || NETCOREAPP2_0 || NETSTANDARD2_0
-                for (int i = 0; i < Length; i++)
-                {
-                    if (Char.ToUpperInvariant(this[i]) != Char.ToUpperInvariant(other[i]))
-                        return false;
-                }
-
-                return true;
-#else
+#if NETCOREAPP3_0_OR_GREATER || NETSTANDARD2_1_OR_GREATER
+            // Unlike the case-sensitive compare, this uses Span comparison for .NET Core 3+ only.
             return String.AsSpan(Offset, Length).Equals(other.AsSpan(), StringComparison.OrdinalIgnoreCase);
+#else
+            return String.Compare(String, Offset, other, 0, Length, StringComparison.OrdinalIgnoreCase) == 0;
 #endif
         }
 
@@ -386,19 +366,11 @@ namespace KGySoft.CoreLibraries
             if (ReferenceEquals(String, other.String) && Offset == 0)
                 return true;
 
-            if (String.Length == Length && other.String!.Length == other.Length)
-                return String.Equals(String, other.String, StringComparison.OrdinalIgnoreCase);
-
-#if NETFRAMEWORK || NETCOREAPP2_0 || NETSTANDARD2_0
-                for (int i = 0; i < Length; i++)
-                {
-                    if (Char.ToUpperInvariant(this[i]) != Char.ToUpperInvariant(other[i]))
-                        return false;
-                }
-
-                return true;
-#else
+#if NETCOREAPP3_0_OR_GREATER || NETSTANDARD2_1_OR_GREATER
+            // Unlike the case-sensitive compare, this uses Span comparison for .NET Core 3+ only.
             return String.AsSpan(Offset, Length).Equals(other.String.AsSpan(other.Offset, other.Length), StringComparison.OrdinalIgnoreCase);
+#else
+            return String.Compare(String, Offset, other.String, other.Offset, Length, StringComparison.OrdinalIgnoreCase) == 0;
 #endif
         }
 

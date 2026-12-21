@@ -93,8 +93,13 @@ namespace KGySoft.CoreLibraries
                 return a.str == null ? -1 : 1;
             }
 
-            // comparing withing the common length
+            // comparing within the common length
+#if NET10_0_OR_GREATER
+            // Unlike equality check, comparison uses span in .NET 10+ only, which is intended
+            int result = a.AsSpan.CompareTo(b.AsSpan, comparison);
+#else
             int result = String.Compare(a.str, a.offset, b.str, b.offset, Math.Min(a.length, b.length), comparison);
+#endif
 
             // if they are equal then the longer will be the larger
             return result == 0 ? a.length - b.length : result;
@@ -128,7 +133,12 @@ namespace KGySoft.CoreLibraries
                 return a.str == null ? -1 : 1;
             }
 
+#if NET10_0_OR_GREATER
+            // Unlike equality check, comparison uses span in .NET 10+ only, which is intended
+            return compareInfo.Compare(a.AsSpan, b.AsSpan, options);
+#else
             return compareInfo.Compare(a.str, a.offset, a.length, b.str, b.offset, b.length, options);
+#endif
         }
 
         #endregion
@@ -164,17 +174,10 @@ namespace KGySoft.CoreLibraries
             if (str == null || other.str == null)
                 return false;
 
-#if NETFRAMEWORK || NETCOREAPP2_0 || NETSTANDARD2_0
-            for (int i = 0; i < length; i++)
-            {
-                if (GetCharInternal(i) != other.GetCharInternal(i))
-                    return false;
-            }
-
-            return true;
+#if NETCOREAPP2_1_OR_GREATER || NETSTANDARD2_1_OR_GREATER
+            return AsSpan.SequenceEqual(other.AsSpan);
 #else
-            // for ordinal String.Compare is faster than Span.[Sequence]Equals
-            return String.Compare(str, offset, other.str, other.offset, length, StringComparison.Ordinal) == 0;
+            return String.CompareOrdinal(str, offset, other.str, other.offset, length) == 0;
 #endif
         }
 
@@ -186,23 +189,14 @@ namespace KGySoft.CoreLibraries
         public bool Equals(string? other)
         {
             if (ReferenceEquals(str, other) && offset == 0)
-                return true;
-            if (str == null || other == null)
-                return false;
-            if (length != other.Length)
+                return other is null || length == other.Length;
+            if (str is null || other is null || length != other.Length)
                 return false;
 
-#if NETFRAMEWORK || NETCOREAPP2_0 || NETSTANDARD2_0
-            for (int i = 0; i < length; i++)
-            {
-                if (GetCharInternal(i) != other[i])
-                    return false;
-            }
-
-            return true;
+#if NETCOREAPP2_1_OR_GREATER || NETSTANDARD2_1_OR_GREATER
+            return AsSpan.SequenceEqual(other.AsSpan(0, length));
 #else
-            // for ordinal String.Compare is faster than Span.[Sequence]Equals
-            return String.Compare(str, offset, other, 0, length, StringComparison.Ordinal) == 0;
+            return String.CompareOrdinal(str, offset, other, 0, length) == 0;
 #endif
         }
 
@@ -212,7 +206,7 @@ namespace KGySoft.CoreLibraries
         /// <param name="obj">A <see cref="StringSegment"/> or <see cref="string">string</see> object to compare with this instance.</param>
         /// <returns><see langword="true"/> if the specified object is equal to this instance; otherwise, <see langword="false"/>.</returns>
         public override bool Equals(object? obj)
-            => obj == null ? IsNull
+            => obj is null ? IsNull
             : obj is StringSegment other ? Equals(other)
             : obj is string s && Equals(s);
 
@@ -225,13 +219,13 @@ namespace KGySoft.CoreLibraries
         /// Use the <see cref="O:KGySoft.CoreLibraries.StringSegment.Compare">Compare</see> methods to perform a custom comparison.</note></remarks>
         public int CompareTo(StringSegment other)
         {
-            if (str == null || other.str == null)
+            if (str is null || other.str is null)
             {
                 // They are both null
                 if (ReferenceEquals(str, other.str))
                     return 0;
 
-                return str == null ? -1 : 1;
+                return str is null ? -1 : 1;
             }
 
             int result = String.CompareOrdinal(str, offset, other.str, other.offset, Math.Min(length, other.length));
@@ -260,25 +254,18 @@ namespace KGySoft.CoreLibraries
 
         internal static bool EqualsOrdinalIgnoreCase(StringSegment a, StringSegment b)
         {
+            if (a.length != b.length)
+                return false;
             if (ReferenceEquals(a.str, b.str) && a.offset == b.offset)
                 return true;
-            if (a.length != b.length || a.str == null || b.str == null)
+            if (a.str is null || b.str is null)
                 return false;
 
-            if (a.str.Length == a.length && b.str.Length == b.length)
-                return String.Equals(a.str, b.str, StringComparison.OrdinalIgnoreCase);
-
-#if NETFRAMEWORK || NETCOREAPP2_0 || NETSTANDARD2_0
-            for (int i = 0; i < a.length; i++)
-            {
-                if (Char.ToUpperInvariant(a.GetCharInternal(i)) != Char.ToUpperInvariant(b.GetCharInternal(i)))
-                    return false;
-            }
-
-            return true;
+#if NETCOREAPP3_0_OR_GREATER || NETSTANDARD2_1_OR_GREATER
+            // Unlike the case-sensitive compare, this uses Span comparison for .NET Core 3+ only.
+            return a.AsSpan.Equals(b.AsSpan, StringComparison.OrdinalIgnoreCase);
 #else
-            // for ordinal ignore case Span.Equals is faster than String.Compare
-            return a.str.AsSpan(a.offset, a.length).Equals(b.str.AsSpan(b.offset, b.length), StringComparison.OrdinalIgnoreCase);
+            return String.Compare(a.str, a.offset, b.str, b.offset, a.length, StringComparison.OrdinalIgnoreCase) == 0;
 #endif
         }
 

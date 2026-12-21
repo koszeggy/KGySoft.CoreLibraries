@@ -33,7 +33,7 @@
     * Improved performance.
   ! OrdinalRandomized/OrdinalIgnoreCaseRandomized properties: They have been made obsolete, and return the same
     values as the Ordinal/OrdinalIgnoreCase properties, which are also randomized.
-* ObjectExtensionc class:
+* ObjectExtensions class:
   + Convert/TryConvert methods:
     + Supporting NFloat type (.NET 6.0 and above)
     + Supporting BFloat16/Decimal32/Decimal64/Decimal128 types (.NET 11.0 and above)
@@ -51,6 +51,8 @@
   + Parse/TryParse methods:
     + Supporting NFloat type (.NET 6.0 and above)
     + Supporting BFloat16/Decimal32/Decimal64/Decimal128 types (.NET 11.0 and above)
+* StringSegment struct:
+  * Improving hash code and comparison performance
 + SpanExtensions class:
   + Parse/TryParse methods:
     + Supporting NFloat type (.NET 6.0 and above)
