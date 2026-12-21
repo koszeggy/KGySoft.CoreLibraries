@@ -322,7 +322,7 @@ namespace KGySoft.CoreLibraries.UnitTests.CoreLibraries
         [TestCase("Alpha")]
         [TestCase("Árvíztűrő tükörfúrógép")]
         [TestCase("Φοίνικες σὺν Κάδμῳ ἀπικόμενοι ἐσήγαγον διδασκάλια ἐς τοὺς Ἕλληνας καὶ δὴ καὶ γράμματα.")]
-        [TestCase("Σςσ, Ssſ, KkK, 🙂, 𐐔𐐼")]
+        [TestCase("Σσς, Ssſ, KkK, 🙂, 𐐔𐐼")]
         public void OrdinalIgnoreCaseComparisonsTest(string s)
         {
             Console.WriteLine(s);
@@ -346,6 +346,36 @@ namespace KGySoft.CoreLibraries.UnitTests.CoreLibraries
                 Assert.AreEqual(sscHash, ssc.GetHashCode(lower), "Original and ToLower hash codes should equal");
             if (scHash == sc.GetHashCode(upper))
                 Assert.AreEqual(sscHash, ssc.GetHashCode(upper), "Original and ToUpper hash codes should equal");
+        }
+
+        [TestCase("k", "K")]
+        [TestCase("k", "K")]
+        [TestCase("K", "K")]
+        [TestCase("S", "s")]
+        [TestCase("S", "ſ")]
+        [TestCase("s", "ſ")]
+        [TestCase("Σ", "σ")]
+        [TestCase("Σ", "ς")]
+        [TestCase("σ", "ς")]
+        [TestCase("𐐔", "𐐼")]
+        public void GetHashCodeEqualsIgnoreCaseConsistencyTest(string s1, string s2)
+        {
+            foreach (StringComparison comparison in Enum<StringComparison>.GetValues())
+            {
+                bool equals = String.Equals(s1, s2, comparison);
+                AssertAreEqual(equals, StringSegment.Equals(s1, s2, comparison));
+                AssertAreEqual(equals, String.Compare(s1, s2, comparison) == 0);
+                AssertAreEqual(equals, StringSegment.Compare(s1, s2, comparison) == 0);
+
+                // hash codes must be equal for equal pairs
+                if (equals)
+                {
+#if NETCOREAPP2_0_OR_GREATER || NETSTANDARD2_1_OR_GREATER
+                    Assert.AreEqual(s1.GetHashCode(comparison), s2.GetHashCode(comparison));
+#endif
+                    Assert.AreEqual(s1.AsSegment().GetHashCode(comparison), s2.AsSegment().GetHashCode(comparison));
+                }
+            }
         }
 
         [TestCase(-1, null, "")]

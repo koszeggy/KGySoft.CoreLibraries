@@ -52,7 +52,8 @@
     + Supporting NFloat type (.NET 6.0 and above)
     + Supporting BFloat16/Decimal32/Decimal64/Decimal128 types (.NET 11.0 and above)
 * StringSegment struct:
-  * Improving hash code and comparison performance
+  * Improving hash code and comparison performance.
+  + New instance Equals and CompareTo overloads with StringComparison parameter.
 + SpanExtensions class:
   + Parse/TryParse methods:
     + Supporting NFloat type (.NET 6.0 and above)

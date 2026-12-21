@@ -182,6 +182,15 @@ namespace KGySoft.CoreLibraries
         }
 
         /// <summary>
+        /// Indicates whether the current <see cref="StringSegment"/> instance is equal to another one specified in the <paramref name="other"/> parameter
+        /// using the specified <paramref name="comparison"/>.
+        /// </summary>
+        /// <param name="other">A <see cref="StringSegment"/> instance to compare with this instance.</param>
+        /// <param name="comparison">A <see cref="StringComparison"/> value that specifies how to perform the comparison.</param>
+        /// <returns><see langword="true"/> if the current object is equal to the <paramref name="other"/> parameter; otherwise, <see langword="false"/>.</returns>
+        public bool Equals(StringSegment other, StringComparison comparison) => Equals(this, other, comparison);
+
+        /// <summary>
         /// Indicates whether the current <see cref="StringSegment"/> instance is equal to another one specified in the <paramref name="other"/> parameter.
         /// </summary>
         /// <param name="other">A <see cref="StringSegment"/> instance to compare with this instance.</param>
@@ -231,6 +240,15 @@ namespace KGySoft.CoreLibraries
             int result = String.CompareOrdinal(str, offset, other.str, other.offset, Math.Min(length, other.length));
             return result == 0 ? length - other.length : result;
         }
+
+        /// <summary>
+        /// Compares this instance to the specified <see cref="StringSegment"/> using the specified <paramref name="comparison"/>,
+        /// and indicates whether this instance precedes, follows, or appears in the same position in the sort order as the specified <see cref="StringSegment"/>.
+        /// </summary>
+        /// <param name="other">The <see cref="StringSegment"/> to compare with this instance.</param>
+        /// <param name="comparison">A <see cref="StringComparison"/> value that specifies how to perform the comparison.</param>
+        /// <returns>A 32-bit signed integer that indicates whether this instance precedes, follows, or appears in the same position in the sort order as the <paramref name="other"/> parameter.</returns>
+        public int CompareTo(StringSegment other, StringComparison comparison) => Compare(this, other, comparison);
 
         /// <summary>
         /// Compares this instance to the specified object using ordinal comparison, and indicates whether this instance precedes, follows, or appears in the same position in the sort order as the specified <see cref="StringSegment"/>.
