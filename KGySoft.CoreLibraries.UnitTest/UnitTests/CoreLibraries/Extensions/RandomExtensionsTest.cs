@@ -562,7 +562,8 @@ namespace KGySoft.CoreLibraries.UnitTests.CoreLibraries.Extensions
                         throw;
                     }
 
-                    Assert.IsTrue(result >= min && result <= max && !Half.IsInfinity(result));
+                    // float cast: in .NET 5.0 -65500 <= -65500 == false
+                    Assert.IsTrue(result >= min && (float)result <= (float)max && !Half.IsInfinity(result));
                 }
             }
 

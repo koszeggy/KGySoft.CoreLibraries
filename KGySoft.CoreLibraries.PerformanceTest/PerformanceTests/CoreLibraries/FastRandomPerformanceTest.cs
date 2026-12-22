@@ -19,11 +19,13 @@ using System;
 #if NET11_0_OR_GREATER
 using System.Collections.Generic;
 using System.Linq;
-using System.Numerics;
-using System.Runtime.InteropServices;
 #endif
-#if NETCOREAPP3_0_OR_GREATER
+#if NET7_0_OR_GREATER
+using System.Numerics;
 using System.Runtime.CompilerServices;
+#endif
+#if NET11_0_OR_GREATER
+using System.Runtime.InteropServices;
 #endif
 
 using NUnit.Framework;
@@ -344,6 +346,7 @@ namespace KGySoft.CoreLibraries.PerformanceTests.CoreLibraries
                 test.AddCase(rnd => (T)(object)rnd.NextDecimal(0, 1m, FloatScale.ForceLinear), $"{nameof(RandomExtensions.NextDecimal)} - linear");
                 test.AddCase(rnd => (T)(object)rnd.NextDecimal(0, 1m, FloatScale.ForceLogarithmic), $"{nameof(RandomExtensions.NextDecimal)} - logarithmic");
             }
+#if NET11_0_OR_GREATER
             else if (typeof(T) == typeof(Decimal32))
             {
                 test.AddCase(rnd => (T)(object)rnd.NextDecimal32(), $"{nameof(RandomExtensions.NextDecimal32)}");
@@ -362,12 +365,13 @@ namespace KGySoft.CoreLibraries.PerformanceTests.CoreLibraries
                 test.AddCase(rnd => (T)(object)rnd.NextDecimal128(Decimal128.Zero, Decimal128.One, FloatScale.ForceLinear), $"{nameof(RandomExtensions.NextDecimal128)} - linear");
                 test.AddCase(rnd => (T)(object)rnd.NextDecimal128(Decimal128.Zero, Decimal128.One, FloatScale.ForceLogarithmic), $"{nameof(RandomExtensions.NextDecimal128)} - logarithmic");
             }
+#endif
 
             test.DoTest().DumpResults(Console.Out);
         }
 #endif
 
-#if NETCOREAPP3_0_OR_GREATER
+#if NET7_0_OR_GREATER
         [Test]
         public void GetBitMaskTest32()
         {
@@ -445,7 +449,7 @@ namespace KGySoft.CoreLibraries.PerformanceTests.CoreLibraries
 
         #region Private Methods
 
-#if NETCOREAPP3_0_OR_GREATER
+#if NET7_0_OR_GREATER
         [MethodImpl(MethodImpl.AggressiveInlining)]
         private static uint GetBitMask_0_Vanilla(uint value)
         {
